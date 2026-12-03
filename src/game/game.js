@@ -18,6 +18,9 @@ import { PassportView } from '../ui/passport.js';
 import { TitleScreen } from '../ui/title.js';
 import { TouchControls } from '../ui/touch.js';
 import { clamp, flatCentroid, pointInFlatRing } from '../util/math.js';
+import { ALUMNI } from '../data/alumni.js';
+import { Alumni } from '../world/alumni.js';
+import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
 import { loadWorldData, World } from '../world/World.js';
 import { Input } from './input.js';
@@ -88,10 +91,13 @@ export class Game {
     this.scene.add(this.player.object);
     this.life = new Life(w, { walkers: 24 });
     this.scene.add(this.life.group);
-    this.player.extraCollide = (pos) => this.life.collide(pos);
+    this.alumni = new Alumni(w, this.life, ALUMNI);
+    this.scene.add(this.alumni.group);
+    this.player.extraCollide = (pos) => (this.life.collide(pos), this.alumni.collide(pos));
     this.others = new Multiplayer(this);
     this.rig = new CameraRig(this.camera, w);
     const spawn = this.spawnPoint();
+    this.scene.add(buildBillboards(w, spawn));
     this.player.place(spawn.x, spawn.z, spawn.heading);
     this.rig.snapBehind(spawn.heading);
     this.player.char.setVisible(false);
@@ -248,7 +254,13 @@ export class Game {
       }
       items.push(out);
     }
+    // the famous alumni wandering campus: meet them to stamp them in (no map marker: finding them is the game)
+    for (const a of ALUMNI) {
+      if (!this.alumni.people.some((q) => q.id === a.id)) continue;
+      items.push({ id: a.id, kind: 'alum', title: `You met ${a.name}`, name: a.name, note: a.note, home: a.home, code: a.code, description: a.description, pos: null, test: (p) => this.alumni.near(a.id, p) });
+    }
     this.passport = { items, stamps: this.save.stamps };
+    for (const a of this.alumni.people) this.alumni.setMet(a.id, !!this.passport.stamps[a.id]);
   }
 
   stampCount() {
@@ -269,6 +281,7 @@ export class Game {
         writeSave(this.save);
         const n = this.stampCount();
         this.hud.stampMoment(it, n, this.passport.items.length);
+        if (it.kind === 'alum') this.alumni.setMet(it.id, true);
         this.hud.setPassport(n, this.passport.items.length);
         break;
       }
@@ -627,6 +640,7 @@ export class Game {
     const focus = this.state === 'title' ? this.rig.fly.center : p.pos;
     this.world.update(dt, focus, this.camera.position);
     this.life.update(dt, p, U.uNight.value, this.camera);
+    this.alumni.update(dt, p, this.camera);
     this.others.update(dt);
     this.sky.day = SEASON_DAY[s.season];
     this.sky.update(s.season === 2 ? this.hours + 1 : this.hours, this.camera, focus);

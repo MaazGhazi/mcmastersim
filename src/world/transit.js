@@ -5,8 +5,11 @@ import { randomLook } from './life.js';
 
 // A GO double-decker waiting at the McMaster bus terminal (Platform 4). Body: a rounded box; the livery, windows,
 // lights and destination sign are painted onto canvases and laid over its flat faces.
-const L = 12.9, WID = 2.55, H = 4.0, CLEAR = 0.3;
+const WID = 2.55, CLEAR = 0.3;
 const GO_GREEN = '#0b7a3b', GO_LIME = '#8cc63f', WHITE = '#f4f4f1', GLASS = '#1c252c';
+// the kinds of bus at the terminal: GO double-deckers and HSR single-deckers
+const GO = { L: 12.9, H: 4.0, double: true, main: GO_GREEN, accent: GO_LIME, mark: goMark, brand: 'GO Transit', fleet: '8304' };
+const HSR = { L: 12.2, H: 3.15, double: false, main: '#123a73', accent: '#f2b51b', mark: hsrMark, brand: 'Hamilton Street Railway', fleet: '1406' };
 const PX = 100; // canvas pixels per metre
 
 function canvas(w, h) {
@@ -30,8 +33,22 @@ function goMark(g, x, y, s) {
   g.fillText('GO', x + s / 2, y + s * 0.54);
 }
 
+/** The HSR mark: white letters on a navy rounded square. */
+function hsrMark(g, x, y, s) {
+  g.fillStyle = '#123a73';
+  g.beginPath();
+  g.roundRect(x, y, s, s, s * 0.18);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = font(Math.round(s * 0.42));
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('HSR', x + s / 2, y + s * 0.54);
+}
+
 /** One side: windows on both decks, the door (on the kerb side), the green skirt and the GO mark. */
-function sideTexture(doorSide) {
+function sideTexture(spec, doorSide) {
+  const { L, H } = spec;
   const hgt = H - CLEAR - 0.3;
   const [c, g] = canvas(L, hgt);
   const Y = (y) => (H - 0.3 - y) * PX; // metres above the road → canvas row
@@ -39,12 +56,12 @@ function sideTexture(doorSide) {
   g.fillStyle = WHITE;
   g.fillRect(0, 0, c.width, c.height);
   // skirt, with a lime pinstripe, and a sweep between the decks
-  g.fillStyle = GO_GREEN;
+  g.fillStyle = spec.main;
   g.fillRect(0, Y(1.05), c.width, Y(CLEAR) - Y(1.05));
-  g.fillStyle = GO_LIME;
+  g.fillStyle = spec.accent;
   g.fillRect(0, Y(1.12), c.width, 0.05 * PX);
-  g.fillStyle = GO_GREEN;
-  g.fillRect(Z(0.2), Y(2.43), Z(12.5) - Z(0.2), 0.09 * PX);
+  g.fillStyle = spec.main;
+  if (spec.double) g.fillRect(Z(0.2), Y(2.43), Z(L - 0.4) - Z(0.2), 0.09 * PX);
   // glazing, with pillars every 1.6 m
   const band = (z0, z1, y0, y1) => {
     const grad = g.createLinearGradient(0, Y(y1), 0, Y(y0));
@@ -57,36 +74,38 @@ function sideTexture(doorSide) {
     g.fillStyle = '#121619';
     for (let z = z0 + 1.6; z < z1 - 0.3; z += 1.6) g.fillRect(Z(z) - 4, Y(y1), 8, Y(y0) - Y(y1));
   };
-  band(0.35, doorSide ? 10.35 : 12.55, 1.32, 2.22);
-  band(0.35, 12.6, 2.58, 3.48);
+  const d0 = L - 2.3; // front door, just behind the front axle
+  band(0.35, doorSide ? d0 - 0.25 : L - 0.35, 1.32, 2.22);
+  if (spec.double) band(0.35, L - 0.3, 2.58, 3.48);
   if (doorSide) {
     // front door: two glass leaves
     g.fillStyle = '#10161a';
-    g.fillRect(Z(10.6), Y(2.3), Z(12.05) - Z(10.6), Y(0.38) - Y(2.3));
+    g.fillRect(Z(d0), Y(2.3), Z(d0 + 1.45) - Z(d0), Y(0.38) - Y(2.3));
     g.fillStyle = '#2c3a44';
-    g.fillRect(Z(10.68), Y(2.22), Z(11.3) - Z(10.68), Y(0.48) - Y(2.22));
-    g.fillRect(Z(11.35), Y(2.22), Z(11.97) - Z(11.35), Y(0.48) - Y(2.22));
-    band(12.15, 12.6, 1.32, 2.22);
+    g.fillRect(Z(d0 + 0.08), Y(2.22), 0.62 * PX, Y(0.48) - Y(2.22));
+    g.fillRect(Z(d0 + 0.75), Y(2.22), 0.62 * PX, Y(0.48) - Y(2.22));
+    band(d0 + 1.55, L - 0.3, 1.32, 2.22);
   }
   // wheel wells
   g.fillStyle = '#141414';
-  for (const z of [2.35, 3.75, 10.3]) {
+  for (const z of spec.double ? [2.35, 3.75, L - 2.6] : [2.6, L - 2.6]) {
     g.beginPath();
     g.arc(Z(z), Y(0.5), 0.6 * PX, Math.PI, 0);
     g.lineTo(Z(z) + 0.6 * PX, c.height);
     g.lineTo(Z(z) - 0.6 * PX, c.height);
     g.fill();
   }
-  goMark(g, Z(6.1), Y(2.18), 0.78 * PX);
-  g.fillStyle = GO_GREEN;
+  const mz = spec.double ? 6.1 : 4.4, my = spec.double ? 2.18 : 2.05;
+  if (spec.double) spec.mark(g, Z(mz), Y(my), 0.78 * PX);
+  g.fillStyle = spec.main;
   g.font = font(0.34 * PX, 700);
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText('GO Transit', Z(7.0), Y(1.78));
+  g.fillText(spec.brand, spec.double ? Z(7.0) : Z(0.6), spec.double ? Y(1.78) : Y(0.68));
   // a hint of a fleet number
   g.fillStyle = '#ffffff';
   g.font = font(0.18 * PX, 700);
-  g.fillText('8304', Z(0.4), Y(0.8));
+  g.fillText(spec.fleet, Z(spec.double ? 0.4 : L - 1.2), Y(0.8));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -94,7 +113,8 @@ function sideTexture(doorSide) {
 }
 
 /** The front: two windscreens, the destination sign, headlights over the green bumper. */
-function frontTexture() {
+function frontTexture(spec, sign) {
+  const { H } = spec;
   const hgt = H - CLEAR - 0.3;
   const [c, g] = canvas(WID, hgt);
   const [ce, ge] = canvas(WID, hgt); // what glows
@@ -112,20 +132,21 @@ function frontTexture() {
     g.roundRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1), 0.1 * PX);
     g.fill();
   };
-  glass(0.08, 2.47, 1.12, 2.42);
-  glass(0.08, 2.47, 2.98, 3.62);
+  glass(0.08, 2.47, 1.12, spec.double ? 2.42 : H - 0.75);
+  if (spec.double) glass(0.08, 2.47, 2.98, 3.62);
   // destination sign
+  const sy = spec.double ? 2.69 : H - 0.53;
   g.fillStyle = '#0b0b0b';
-  g.fillRect(X(0.16), Y(2.88), X(2.39) - X(0.16), Y(2.5) - Y(2.88));
+  g.fillRect(X(0.16), Y(sy + 0.19), X(2.39) - X(0.16), 0.38 * PX);
   for (const ctx of [g, ge]) {
     ctx.fillStyle = '#ffb200';
     ctx.font = font(0.27 * PX, 700);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('40  McMASTER UNIV.', X(WID / 2), Y(2.69));
+    ctx.fillText(sign, X(WID / 2), Y(sy), X(2.15));
   }
   // bumper, headlights, the GO mark
-  g.fillStyle = GO_GREEN;
+  g.fillStyle = spec.main;
   g.fillRect(0, Y(1.0), c.width, Y(CLEAR) - Y(1.0));
   for (const [x0, x1] of [[0.14, 0.62], [1.93, 2.41]]) {
     for (const ctx of [g, ge]) {
@@ -135,35 +156,37 @@ function frontTexture() {
       ctx.fill();
     }
   }
-  goMark(g, X(1.0), Y(0.95), 0.55 * PX);
+  spec.mark(g, X(1.0), Y(0.95), 0.55 * PX);
   const map = new THREE.CanvasTexture(c), glow = new THREE.CanvasTexture(ce);
   map.colorSpace = glow.colorSpace = THREE.SRGBColorSpace;
   return { map, glow };
 }
 
-function backTexture() {
+function backTexture(spec) {
+  const { H } = spec;
   const hgt = H - CLEAR - 0.3;
   const [c, g] = canvas(WID, hgt);
   const Y = (y) => (H - 0.3 - y) * PX, X = (x) => x * PX;
   g.fillStyle = WHITE;
   g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = GO_GREEN;
+  g.fillStyle = spec.main;
   g.fillRect(0, Y(1.05), c.width, Y(CLEAR) - Y(1.05));
   g.fillStyle = GLASS;
   g.beginPath();
-  g.roundRect(X(0.35), Y(3.45), X(2.2) - X(0.35), Y(2.65) - Y(3.45), 0.1 * PX);
+  g.roundRect(X(0.35), Y(H - 0.55), X(2.2) - X(0.35), 0.8 * PX, 0.1 * PX);
   g.fill();
   g.fillStyle = '#3a3d40'; // engine grille
-  for (let k = 0; k < 6; k++) g.fillRect(X(0.6), Y(2.25) + k * 0.13 * PX, X(1.95) - X(0.6), 0.06 * PX);
+  for (let k = 0; k < 6; k++) g.fillRect(X(0.6), Y(H - 1.75) + k * 0.13 * PX, X(1.95) - X(0.6), 0.06 * PX);
   g.fillStyle = '#b3141c';
   for (const x0 of [0.1, 2.15]) g.fillRect(X(x0), Y(1.7), X(0.3), Y(1.05) - Y(1.7));
-  goMark(g, X(1.0), Y(1.0), 0.55 * PX);
+  spec.mark(g, X(1.0), Y(1.0), 0.55 * PX);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-function busModel() {
+function busModel(spec, sign) {
+  const { L, H } = spec;
   const bus = new THREE.Group();
   // body: a rounded rectangle in section, run the length of the bus
   const s = new THREE.Shape();
@@ -192,17 +215,17 @@ function busModel() {
     return m;
   };
   // facing +z the bus's right-hand (kerb) side is -x: that's where the door is
-  panel(sideTexture(true), L, -w - 0.006, 0, -Math.PI / 2);
-  panel(sideTexture(false), L, w + 0.006, 0, Math.PI / 2);
-  const f = frontTexture();
+  panel(sideTexture(spec, true), L, -w - 0.006, 0, -Math.PI / 2);
+  panel(sideTexture(spec, false), L, w + 0.006, 0, Math.PI / 2);
+  const f = frontTexture(spec, sign);
   panel(f.map, WID, 0, L / 2 + 0.006, 0, { emissiveMap: f.glow, emissive: 0xffffff, emissiveIntensity: 1.4 });
-  panel(backTexture(), WID, 0, -L / 2 - 0.006, Math.PI);
+  panel(backTexture(spec), WID, 0, -L / 2 - 0.006, Math.PI);
   // wheels: front axle and a rear tandem
   const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
   const hub = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, roughness: 0.35, metalness: 0.7 });
   const tyreGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 20).rotateZ(Math.PI / 2);
   const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.31, 14).rotateZ(Math.PI / 2);
-  for (const z of [L / 2 - 2.6, -L / 2 + 3.75, -L / 2 + 2.35])
+  for (const z of spec.double ? [L / 2 - 2.6, -L / 2 + 3.75, -L / 2 + 2.35] : [L / 2 - 2.6, -L / 2 + 2.6])
     for (const sx of [-1, 1]) {
       const t = new THREE.Mesh(tyreGeo, tyre);
       t.position.set(sx * (w - 0.1), 0.5, z);
@@ -214,10 +237,10 @@ function busModel() {
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.6 });
   for (const sx of [-1, 1]) {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.5), dark);
-    arm.position.set(sx * (w + 0.1), 2.35, L / 2 + 0.15);
+    arm.position.set(sx * (w + 0.1), Math.min(2.35, H - 0.8), L / 2 + 0.15);
     arm.rotation.y = sx * 0.5;
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.24), dark);
-    glass.position.set(sx * (w + 0.22), 2.05, L / 2 + 0.38);
+    glass.position.set(sx * (w + 0.22), Math.min(2.05, H - 1.1), L / 2 + 0.38);
     bus.add(arm, glass);
   }
   bus.traverse((o) => {
@@ -226,13 +249,29 @@ function busModel() {
   return bus;
 }
 
-/** Parks a GO bus in the bay at Platform 4, nose pointing the way the bus lane runs. */
-export function buildTransit(data, hf, world) {
-  const group = new THREE.Group();
-  group.name = 'transit';
-  if (typeof document === 'undefined') return { group };
-  const stop = data.props.busStop.find((s) => /Bus Terminal Platform 4/.test(s[2] || '')) || data.props.busStop.find((s) => /Bus Terminal/.test(s[2] || ''));
-  if (!stop) return { group };
+// What waits at the McMaster University Bus Terminal: the GO 40 with its famous line, the GO 17 to Waterloo, and
+// HSR buses at their platforms, each with people queueing at the kerb.
+const BAYS = [
+  { platform: 4, spec: GO, sign: '40  RICHMOND HILL', queue: 70, seed: 4040 },
+  { platform: 5, spec: GO, sign: '17  WATERLOO', queue: 16, seed: 1717 },
+  { platform: 1, spec: HSR, sign: '51  UNIVERSITY', queue: 11, seed: 5151 },
+  { platform: 2, spec: HSR, sign: '10  B-LINE  EASTGATE', queue: 14, seed: 1010 },
+];
+
+const addBox = (world, x, z, tx, tz, hw, hl, y0, y1) => {
+  if (!world.carColliders) return;
+  const c4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [x + -tz * p * hw + tx * q * hl, z + tx * p * hw + tz * q * hl]);
+  for (let k = 0; k < 4; k++) {
+    const sg = { ax: c4[k][0], az: c4[k][1], bx: c4[(k + 1) % 4][0], bz: c4[(k + 1) % 4][1], y0, y1 };
+    world.carColliders.insert(sg, Math.min(sg.ax, sg.bx), Math.min(sg.az, sg.bz), Math.max(sg.ax, sg.bx), Math.max(sg.az, sg.bz));
+  }
+};
+
+/** One bay: the bus stopped with its front door at the platform, and the line for it along the kerb. */
+function placeBay(bay, data, hf, world, taken) {
+  const { spec } = bay, { L, H } = spec;
+  const stop = data.props.busStop.find((s) => new RegExp(`Bus Terminal Platform ${bay.platform}$`).test(s[2] || ''));
+  if (!stop) return null;
   const [sx, sz] = stop;
   let best = null;
   for (const r of data.roads) {
@@ -242,43 +281,38 @@ export function buildTransit(data, hf, world) {
       if (!best || d < best.d) best = { d, r, i };
     }
   }
-  if (!best || best.d > 15) return { group };
+  if (!best || best.d > 15) return null;
   const { r, i } = best;
   const ax = r.p[i], az = r.p[i + 1], dx = r.p[i + 2] - ax, dz = r.p[i + 3] - az, len = Math.hypot(dx, dz) || 1;
   const tx = dx / len, tz = dz / len;
   const t = Math.max(0, Math.min(1, ((sx - ax) * dx + (sz - az) * dz) / (len * len)));
-  // stop the bus with its front door at the platform, in the half of the lane nearest the kerb
   let nx = -tz, nz = tx;
   if ((sx - ax) * nx + (sz - az) * nz < 0) (nx = -nx), (nz = -nz);
   const side = Math.min(1.1, r.w / 2 - WID / 2 + 0.2);
   const cx = ax + dx * t - tx * (L / 2 - 1.3) + nx * side, cz = az + dz * t - tz * (L / 2 - 1.3) + nz * side;
-  const bus = busModel();
+  // two bays on one lane can't share the kerb: skip a bus that would sit on another
+  if (taken.some((b) => Math.hypot(b.x - cx, b.z - cz) < (L + b.L) / 2 + 0.5)) return null;
+  taken.push({ x: cx, z: cz, L });
+  const group = new THREE.Group();
+  const bus = busModel(spec, bay.sign);
   bus.position.set(cx, hf.sample(cx, cz), cz);
   bus.rotation.y = Math.atan2(tx, tz);
   group.add(bus);
-  // solid to walk into
-  if (world.carColliders) {
-    const y = bus.position.y;
-    const c4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [cx + (-tz) * p * (WID / 2) + tx * q * (L / 2), cz + tx * p * (WID / 2) + tz * q * (L / 2)]);
-    for (let k = 0; k < 4; k++) {
-      const s = { ax: c4[k][0], az: c4[k][1], bx: c4[(k + 1) % 4][0], bz: c4[(k + 1) % 4][1], y0: y - 1, y1: y + H };
-      world.carColliders.insert(s, Math.min(s.ax, s.bx), Math.min(s.az, s.bz), Math.max(s.ax, s.bx), Math.max(s.az, s.bz));
-    }
-  }
-  // ---------------------------------------------------------------- the line for the bus (there always is one)
+  addBox(world, cx, cz, tx, tz, WID / 2, L / 2, bus.position.y - 1, bus.position.y + H);
+  // the line, starting at the front door and running back along the kerb
   const people = [];
-  const rnd = mulberry32(4040);
+  const rnd = mulberry32(bay.seed);
   const hw = r.w / 2;
-  const s0x = ax + dx * t, s0z = az + dz * t; // the stop, projected onto the lane's centre line
+  const s0x = ax + dx * t, s0z = az + dz * t;
   let back = 0.3, lat = hw + 1.35;
-  for (let k = 0; k < 32; k++) {
+  for (let k = 0; k < bay.queue; k++) {
     back += 0.62 + rnd() * 0.28;
     let x = 0, z = 0, ok = false;
     for (const extra of [0, 0.6, 1.2, -0.4, 1.8]) {
       const off = lat + extra + (rnd() - 0.5) * 0.25;
       x = s0x - tx * back + nx * off;
       z = s0z - tz * back + nz * off;
-      if (!world.buildingAt(x, z, 0.4)) {
+      if (!world.buildingAt(x, z, 0.4) && !taken.some((b) => b.people?.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.5))) {
         ok = true;
         lat += extra * 0.5; // let the line drift round whatever was in the way
         break;
@@ -292,34 +326,42 @@ export function buildTransit(data, hf, world) {
     c.scale = 0.92 + rnd() * 0.14;
     c.root.scale.setScalar(c.scale);
     c.root.position.set(x, world.groundHeight(x, z), z);
-    // facing up the line, more or less
     c.root.rotation.y = Math.atan2(tx, tz) + (rnd() - 0.5) * 0.5;
     c.state = { speed: 0, mode: 'walk', phone, lookYaw: phone ? 0 : (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.6) * (rnd() < 0.55 ? 1 : 0) };
     c.animate(0.016, c.state);
     group.add(c.root);
     people.push(c);
-    // you can't just walk through the queue
-    if (world.carColliders) {
-      const q = 0.24;
-      const c4 = [[-q, -q], [q, -q], [q, q], [-q, q]].map(([u, v]) => [x + u, z + v]);
-      for (let k2 = 0; k2 < 4; k2++) {
-        const sgm = { ax: c4[k2][0], az: c4[k2][1], bx: c4[(k2 + 1) % 4][0], bz: c4[(k2 + 1) % 4][1], y0: c.root.position.y - 1, y1: c.root.position.y + 1.7 };
-        world.carColliders.insert(sgm, Math.min(sgm.ax, sgm.bx), Math.min(sgm.az, sgm.bz), Math.max(sgm.ax, sgm.bx), Math.max(sgm.az, sgm.bz));
-      }
-    }
+    addBox(world, x, z, 1, 0, 0.24, 0.24, c.root.position.y - 1, c.root.position.y + 1.7);
   }
-  const queueGroup = new THREE.Group();
-  people.forEach((c) => queueGroup.add(c.root));
-  group.add(queueGroup);
-  let acc = 0;
+  taken[taken.length - 1].people = people.map((c) => [c.root.position.x, c.root.position.z]);
+  return { group, bus, people, x: cx, z: cz };
+}
+
+/** The bus terminal: buses at their platforms and the lines waiting for them. */
+export function buildTransit(data, hf, world) {
+  const group = new THREE.Group();
+  group.name = 'transit';
+  if (typeof document === 'undefined') return { group };
+  const taken = [], bays = [];
+  for (const bay of BAYS) {
+    const b = placeBay(bay, data, hf, world, taken);
+    if (b) bays.push(b), group.add(b.group);
+  }
+  if (!bays.length) return { group };
+  const people = bays.flatMap((b) => b.people);
+  const cx = bays.reduce((a, b) => a + b.x, 0) / bays.length, cz = bays.reduce((a, b) => a + b.z, 0) / bays.length;
+  let acc = 0, near = true;
   return {
     group,
-    bus,
+    bus: bays[0].bus,
     people,
-    /** Only animate (and draw) the line when you're near enough to see it. */
+    /** Only animate (and draw) the lines when you're near enough to see them. */
     update(dt, focus) {
-      const near = Math.hypot(focus.x - cx, focus.z - cz) < 140;
-      queueGroup.visible = near;
+      const n = Math.hypot(focus.x - cx, focus.z - cz) < 170;
+      if (n !== near) {
+        near = n;
+        for (const b of bays) for (const c of b.people) c.root.visible = n;
+      }
       if (!near) return;
       acc += dt;
       if (acc < 1 / 30) return; // idling people don't need 60 updates a second

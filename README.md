@@ -128,6 +128,14 @@ src/data/           passport stamps, building write-ups, real facades, trivia
 
 McMaster's name and colours are used to identify the campus this game depicts. This project isn't affiliated with McMaster University.
 
+## Famous alumni
+
+Five famous McMaster alumni stroll around campus near "their" building (`src/data/alumni.js`), with a gold ★ ? over their heads. Walk up to one to meet them and stamp them into the passport's alumni page. Add entries to that file to put more people on campus.
+
+## Bus terminal
+
+The McMaster University Bus Terminal has the GO 40 (with its long line), the GO 17 to Waterloo, and HSR 51 and 10 B-Line buses, each with people queueing at its platform (`src/world/transit.js`).
+
 ## Multiplayer (experimental)
 
 Players see each other on campus (and on the minimap and map), can chat (Enter, or /) with speech bubbles over their heads, and can play tag (G to join or leave: whoever is IT is shown in red; touch someone to pass it on, and the board ranks who has spent least time as IT). Each game sends its position and look (including the name on the student card) a few times a second through a free public MQTT relay (HiveMQ, falling back to test.mosquitto.org), so there is no server to run, but anyone on that relay can read those messages. Everyone lands in the room `campus`; open the game with `?room=<name>` for your own room, or `?online=0` to play alone. Code: `src/game/multiplayer.js`.

@@ -30,7 +30,9 @@ export class PassportView {
     const look = g.save.look || {};
     const detail = h('div', { class: 'detail' });
     const sel = items.find((i) => i.id === selectedId);
-    if (sel) {
+    if (sel?.kind === 'alum' && !g.passport.stamps[sel.id]) {
+      detail.append(h('p', {}, h('strong', {}, 'A famous alum is out for a walk. '), `Rumour has it they’ve been seen around ${sel.home}. Walk up to them to say hi.`));
+    } else if (sel) {
       const when = g.passport.stamps[sel.id];
       detail.append(...[].concat(
         h('p', {}, h('strong', {}, sel.title + '. '), sel.description, when ? ` Stamped ${new Date(when).toLocaleDateString()}.` : ''),
@@ -38,17 +40,19 @@ export class PassportView {
       ).filter(Boolean));
     } else detail.append(...[].concat(h('p', {}, got === items.length ? 'Every stamp collected. You’ve seen the whole campus, Marauder.' : 'Walk, bike or swim (please don’t) to each place to collect its stamp. Pick a slot to see where it is.')).filter(Boolean));
 
-    const slots = items.map((it, i) => {
+    const slot = (it, i) => {
       const when = g.passport.stamps[it.id];
       const ink = INKS[i % INKS.length];
       const rot = (((i * 37) % 19) - 11) + 'deg';
       return h(
         'button',
         { class: 'slot' + (when ? ' got' : ''), 'aria-label': `${it.title}${when ? ', stamped' : ', not yet stamped'}`, onclick: () => this.render(it.id) },
-        when ? h('div', { class: 'stamp', style: { '--ink': ink, '--rot': rot } }, it.code, h('small', {}, new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))) : h('div', { class: 'empty' }, it.code),
-        h('div', { class: 't' }, it.title),
+        when ? h('div', { class: 'stamp', style: { '--ink': ink, '--rot': rot } }, it.code, h('small', {}, new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))) : h('div', { class: 'empty' }, it.kind === 'alum' ? '?' : it.code),
+        h('div', { class: 't' }, it.kind === 'alum' ? (when ? it.name : 'Famous alum, not yet met') : it.title),
       );
-    });
+    };
+    const places = items.filter((it) => it.kind !== 'alum'), alumni = items.filter((it) => it.kind === 'alum');
+    const metN = alumni.filter((it) => g.passport.stamps[it.id]).length;
 
     put(this.el,
       h(
@@ -56,7 +60,9 @@ export class PassportView {
         { class: 'passport' },
         h('button', { class: 'close-x', 'aria-label': 'Close passport', onclick: () => g.closePanels() }, '×'),
         h('header', {}, h('div', {}, h('h2', {}, 'Mac Passport'), h('p', {}, `${look.name || 'Mac Student'}${look.faculty ? ', ' + look.faculty : ''}`)), h('div', { class: 'count' }, `${got}/${items.length}`, h('small', {}, 'stamps'))),
-        h('div', { class: 'stamps' }, slots),
+        h('div', { class: 'stamps' }, places.map(slot)),
+        alumni.length ? h('h3', { class: 'section' }, `Alumni you’ve met ${metN}/${alumni.length}`) : '',
+        alumni.length ? h('div', { class: 'stamps' }, alumni.map((it, i) => slot(it, i + places.length))) : '',
         detail,
       ),
     );

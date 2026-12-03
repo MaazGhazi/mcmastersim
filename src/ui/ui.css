@@ -301,3 +301,4 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--maroon);
 .tagboard .foot { font-size: 12px; opacity: 0.7; margin-top: 2px; }
 @keyframes it-pulse { to { opacity: 0.55; } }
 @media (max-width: 760px) { .chat { bottom: calc(230px + var(--safe-b)); } }
+.passport h3.section { margin: 4px 30px 0; padding-top: 14px; border-top: 2px dashed var(--stone-edge); font-family: var(--cond); font-weight: 700; font-size: 24px; color: var(--maroon); }
