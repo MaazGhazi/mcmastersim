@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import { formatTime, h, ICON } from './dom.js';
+
+export class HUD {
+  constructor(root, game) {
+    this.game = game;
+    this.el = h('div', { id: 'hud', class: 'off' });
+    root.appendChild(this.el);
+
+    this.whereCode = h('div', { class: 'code' });
+    this.whereName = h('div', { class: 'name' });
+    this.where = h('div', { class: 'where', role: 'status', 'aria-live': 'polite' }, this.whereCode, this.whereName);
+
+    this.timeText = h('span');
+    this.timeIcon = h('span', { style: { display: 'grid' } }, ICON.sun());
+    this.passText = h('span');
+    this.chips = h(
+      'div',
+      { class: 'chips' },
+      h('div', { class: 'chip', title: 'Time of day' }, this.timeIcon, this.timeText),
+      h('button', { class: 'chip', title: 'Open your passport (J)', onclick: () => game.openPassport() }, ICON.stamp(), this.passText),
+    );
+
+    this.mapCanvas = h('canvas', { width: 392, height: 392 });
+    this.minimap = h('button', { class: 'minimap', title: 'Open the campus map (M)', 'aria-label': 'Open the campus map', onclick: () => game.openMap() }, this.mapCanvas, (this.north = h('div', { class: 'north' }, 'N')));
+
+    const key = (k, t) => h('div', {}, h('kbd', { class: 'k' }, k), t);
+    this.keys = h('div', { class: 'keys' }, key('W A S D', 'Walk'), key('Shift', 'Sprint'), key('Space', 'Jump'), key('Drag', 'Look around'), key('B', 'Bike'), key('E', 'Interact'), key('M', 'Map'), key('J', 'Passport'), key('V', 'First person'), key('Enter', 'Chat'), key('G', 'Play tag'), key('Esc', 'Menu'), key('H', 'Hide these tips'));
+
+    this.promptText = h('span');
+    this.prompt = h('div', { class: 'prompt off' }, h('kbd', { class: 'k' }, 'E'), this.promptText);
+    this.labels = h('div', { class: 'labels', 'aria-hidden': 'true' });
+    this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+    // chat with the others on campus, and the scoreboard while playing tag
+    this.chatLog = h('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite' });
+    this.chatInput = h('input', { class: 'chat-input', type: 'text', maxlength: 140, enterkeyhint: 'send', placeholder: 'Say something (Enter to send, Esc to close)', 'aria-label': 'Chat message' });
+    this.chat = h('div', { class: 'chat' }, this.chatLog, this.chatInput);
+    this.chatInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        const t = this.chatInput.value.trim();
+        this.chatInput.value = '';
+        if (t) this.onChat?.(t);
+        this.closeChat();
+      } else if (e.key === 'Escape') this.closeChat();
+    });
+    this.chatInput.addEventListener('blur', () => this.closeChat());
+    this.board = h('div', { class: 'tagboard off', 'aria-live': 'polite' });
+    this.el.append(this.labels, this.where, this.chips, this.minimap, this.keys, this.chat, this.board, this.prompt, this.toasts);
+
+    this.lastWhere = '';
+    this.tagPool = [];
+    this.v3 = new THREE.Vector3();
+    this.keysTimer = 0;
+  }
+
+  get chatOpen() {
+    return this.chat.classList.contains('open');
+  }
+
+  openChat(onSend) {
+    this.onChat = onSend;
+    this.chat.classList.add('open');
+    this.chatInput.focus();
+  }
+
+  closeChat() {
+    if (!this.chatOpen) return;
+    this.chat.classList.remove('open');
+    this.chatInput.blur();
+    this.game.canvas?.focus();
+  }
+
+  /** A line in the chat: { name, text, me, note } (note: a system line, like someone joining). */
+  addChat({ name, text, me, note }) {
+    const line = h('div', { class: 'line' + (me ? ' me' : '') + (note ? ' note' : '') }, name ? h('b', {}, name) : '', text);
+    this.chatLog.appendChild(line);
+    while (this.chatLog.children.length > 8) this.chatLog.firstChild.remove();
+    setTimeout(() => line.classList.add('old'), 14000);
+  }
+
+  /** Tag scoreboard: [{ name, it, secs, me }], least time as "it" first; null hides it. */
+  setTagBoard(rows) {
+    if (!rows) return this.board.classList.add('off');
+    this.board.classList.remove('off');
+    const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const me = rows.find((r) => r.me);
+    this.board.replaceChildren(
+      h('div', { class: 'head' + (me?.it ? ' hot' : '') }, me?.it ? "You're IT! Tag someone" : 'Tag: stay away from IT'),
+      ...rows.map((r) => h('div', { class: 'row' + (r.it ? ' it' : '') + (r.me ? ' me' : '') }, h('span', {}, (r.it ? 'IT · ' : '') + r.name), h('span', {}, fmt(r.secs)))),
+      h('div', { class: 'foot' }, 'Time spent as IT. G to leave'),
+    );
+  }
+
+  show(on) {
+    this.el.classList.toggle('off', !on);
+  }
+
+  setKeysVisible(v) {
+    this.keys.classList.toggle('faded', !v);
+  }
+
+  setWhere(info) {
+    const key = info.title + '|' + (info.sub || '');
+    if (key === this.lastWhere) return;
+    this.lastWhere = key;
+    this.where.classList.add('swap');
+    setTimeout(() => {
+      this.whereCode.replaceChildren(info.sub ? info.sub : info.kind === 'street' ? ICON.road() : info.kind === 'water' ? ICON.water() : ICON.tree());
+      this.whereName.replaceChildren(info.title, info.note ? h('small', {}, info.note) : '');
+      this.where.classList.remove('swap');
+    }, 180);
+  }
+
+  setTime(hours, night) {
+    this.timeText.textContent = formatTime(hours);
+    const want = night ? 'moon' : 'sun';
+    if (this.timeIcon.dataset.i !== want) {
+      this.timeIcon.dataset.i = want;
+      this.timeIcon.replaceChildren(ICON[want]());
+    }
+  }
+
+  setPassport(n, total) {
+    this.passText.replaceChildren(h('span', { class: 'long' }, 'Passport '), `${n}/${total}`);
+  }
+
+  setPrompt(text) {
+    if (!text) return this.prompt.classList.add('off');
+    this.promptText.textContent = text;
+    this.prompt.classList.remove('off');
+  }
+
+  toast(text, ms = 2800) {
+    const t = h('div', { class: 'toast' }, text);
+    this.toasts.appendChild(t);
+    setTimeout(() => t.classList.add('out'), ms);
+    setTimeout(() => t.remove(), ms + 500);
+  }
+
+  stampMoment(item, n, total) {
+    const rot = (Math.random() * 16 - 12).toFixed(1) + 'deg';
+    const stamp = h('div', { class: 'stamp', style: { '--rot': rot } }, item.code, h('small', {}, 'MAC PASSPORT'));
+    const box = h('div', { class: 'stamp-moment' }, stamp, h('div', { class: 'caption' }, h('strong', {}, item.title), `Stamp ${n} of ${total}. Press J to see your passport.`));
+    this.el.appendChild(box);
+    setTimeout(() => box.classList.add('out'), 3600);
+    setTimeout(() => box.remove(), 4200);
+  }
+
+  /** Minimap: heading-up, drawn from a pre-rendered bitmap of the whole world. */
+  drawMinimap(bitmap, bounds, x, z, yaw, ppm, markers = [], others = []) {
+    const c = this.mapCanvas, g = c.getContext('2d');
+    const W = c.width, H = c.height, zoom = 1.6; // canvas px per bitmap px
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#d9e2bf';
+    g.fillRect(0, 0, W, H);
+    g.translate(W / 2, H / 2);
+    g.rotate(yaw);
+    g.scale(zoom, zoom);
+    g.drawImage(bitmap, -(x - bounds.minX) * ppm, -(z - bounds.minZ) * ppm);
+    // passport markers
+    for (const m of markers) {
+      const mx = (m.x - x) * ppm, mz = (m.z - z) * ppm;
+      if (Math.abs(mx) > 200 || Math.abs(mz) > 200) continue;
+      g.save();
+      g.translate(mx, mz);
+      g.rotate(-yaw);
+      g.beginPath();
+      g.arc(0, 0, 5.5 / zoom * 1.6, 0, Math.PI * 2);
+      g.fillStyle = m.got ? '#7a003c' : '#fdbf57';
+      g.fill();
+      g.lineWidth = 1.6 / zoom * 1.6;
+      g.strokeStyle = '#24000f';
+      g.stroke();
+      g.restore();
+    }
+    // the other players: blue, the one who's IT red
+    for (const o of others) {
+      let mx = (o.x - x) * ppm, mz = (o.z - z) * ppm;
+      const d = Math.hypot(mx, mz), lim = 118 / zoom;
+      if (d > lim) (mx *= lim / d), (mz *= lim / d); // far away: pinned to the rim
+      g.save();
+      g.translate(mx, mz);
+      g.beginPath();
+      g.arc(0, 0, (o.it ? 6.5 : 5) / zoom * 1.6, 0, Math.PI * 2);
+      g.fillStyle = o.it ? '#e0332f' : '#3d8bfd';
+      g.globalAlpha = d > lim ? 0.7 : 1;
+      g.fill();
+      g.lineWidth = 2 / zoom * 1.6;
+      g.strokeStyle = '#fff';
+      g.stroke();
+      g.restore();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // player arrow (map is heading-up, so it always points up)
+    g.translate(W / 2, H / 2);
+    g.beginPath();
+    g.moveTo(0, -13);
+    g.lineTo(9, 10);
+    g.lineTo(0, 5);
+    g.lineTo(-9, 10);
+    g.closePath();
+    g.fillStyle = '#fdbf57';
+    g.fill();
+    g.lineWidth = 2.5;
+    g.strokeStyle = '#24000f';
+    g.stroke();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // north marker rides the rim
+    const r = 0.42;
+    this.north.style.left = `${50 + Math.sin(yaw) * r * 100}%`;
+    this.north.style.top = `${50 - Math.cos(yaw) * r * 100}%`;
+    this.north.style.transform = 'translate(-50%, -50%)';
+  }
+
+  /** Floating building name tags over nearby named buildings. */
+  updateLabels(camera, items) {
+    const vw = innerWidth, vh = innerHeight;
+    while (this.tagPool.length < items.length) {
+      const b = h('b'), s = h('span');
+      const t = h('div', { class: 'tag' }, b, s);
+      t._b = b;
+      t._s = s;
+      this.labels.appendChild(t);
+      this.tagPool.push(t);
+    }
+    this.tagPool.forEach((t, i) => {
+      const it = items[i];
+      if (!it) return (t.style.display = 'none');
+      this.v3.set(it.x, it.y, it.z).project(camera);
+      if (this.v3.z > 1 || this.v3.x < -1.2 || this.v3.x > 1.2 || this.v3.y < -1.2 || this.v3.y > 1.2) return (t.style.display = 'none');
+      t.style.display = 'flex';
+      if (t._key !== it.key) {
+        t._key = it.key;
+        t._b.textContent = it.code || '';
+        t._b.style.display = it.code ? '' : 'none';
+        t._s.textContent = it.name;
+      }
+      const sx = (this.v3.x * 0.5 + 0.5) * vw, sy = (-this.v3.y * 0.5 + 0.5) * vh;
+      const sc = Math.max(0.75, Math.min(1.1, 60 / Math.max(20, it.dist)));
+      t.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
+      t.style.opacity = it.alpha.toFixed(2);
+    });
+  }
+}

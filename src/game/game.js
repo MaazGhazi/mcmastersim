@@ -1,0 +1,736 @@
+import * as THREE from 'three';
+import { AREAS, BUILDINGS } from '../data/buildings.js';
+import { PLACES } from '../data/flavour.js';
+import { PASSPORT } from '../data/passport.js';
+import { CameraRig } from '../player/cameraRig.js';
+import { DEFAULT_LOOK } from '../player/character.js';
+import { Player } from '../player/player.js';
+import { U } from '../render/shaders.js';
+import { PostFX } from '../render/post.js';
+import { Sky } from '../render/sky.js';
+import { StudentCard } from '../ui/card.js';
+import { h, put } from '../ui/dom.js';
+import { HUD } from '../ui/hud.js';
+import { MapRenderer } from '../ui/mapRender.js';
+import { MapView } from '../ui/mapView.js';
+import { Menus } from '../ui/menus.js';
+import { PassportView } from '../ui/passport.js';
+import { TitleScreen } from '../ui/title.js';
+import { TouchControls } from '../ui/touch.js';
+import { clamp, flatCentroid, pointInFlatRing } from '../util/math.js';
+import { Life } from '../world/life.js';
+import { loadWorldData, World } from '../world/World.js';
+import { Input } from './input.js';
+import { Multiplayer } from './multiplayer.js';
+import { loadSave, writeSave } from './save.js';
+
+const SEASON_DAY = [252, 292, 20];
+
+export class Game {
+  constructor({ canvas, ui }) {
+    this.canvas = canvas;
+    this.ui = ui;
+    this.save = loadSave();
+    this.state = 'loading';
+    this.hours = this.save.hours ?? 16.5;
+    this.timers = { where: 0, interact: 0, labels: 0, stamps: 0, save: 0 };
+    this.labelItems = [];
+    this.interaction = null;
+
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    this.post = new PostFX(renderer);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.25, 16000);
+    this.pixelRatio = Math.min(devicePixelRatio || 1, 1.5);
+    this.resize();
+    addEventListener('resize', () => this.resize());
+
+    this.input = new Input(canvas);
+    this.title = new TitleScreen(ui, this);
+    this.fade = h('div', { style: { position: 'absolute', inset: '0', background: '#160610', opacity: '0', pointerEvents: 'none', transition: 'opacity .25s' } });
+    ui.appendChild(this.fade);
+  }
+
+  resize() {
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.setSize(innerWidth, innerHeight);
+  }
+
+  // ------------------------------------------------------------------------------------------------ boot
+  async boot() {
+    try {
+      const data = await loadWorldData((f) => this.title.progress(f * 0.35, 'Downloading the campus'));
+      await new Promise((r) => setTimeout(r, 30));
+      this.world = await World.create(
+        data,
+        { anisotropy: this.renderer.capabilities.getMaxAnisotropy(), groundSize: this.renderer.capabilities.maxTextureSize >= 4096 ? 4096 : 2048, season: this.save.settings.season },
+        async (label, f) => {
+          this.title.progress(0.35 + f * 0.6, label);
+          await new Promise((r) => requestAnimationFrame(() => r()));
+        },
+      );
+    } catch (e) {
+      console.error(e);
+      this.title.fail(`The campus couldn't load (${e.message}). Check your connection and reload the page.`);
+      return;
+    }
+    const w = this.world;
+    this.scene.add(w.group);
+    this.sky = new Sky(this.scene, this.renderer, { shadowSize: 2048 });
+    this.decorateBuildings();
+
+    this.player = new Player(w, this.save.look || DEFAULT_LOOK);
+    this.scene.add(this.player.object);
+    this.life = new Life(w, { walkers: 24 });
+    this.scene.add(this.life.group);
+    this.player.extraCollide = (pos) => this.life.collide(pos);
+    this.others = new Multiplayer(this);
+    this.rig = new CameraRig(this.camera, w);
+    const spawn = this.spawnPoint();
+    this.player.place(spawn.x, spawn.z, spawn.heading);
+    this.rig.snapBehind(spawn.heading);
+    this.player.char.setVisible(false);
+
+    this.mapRenderer = new MapRenderer(w);
+    this.minimapBitmap = this.mapRenderer.bitmap(1);
+    this.hud = new HUD(this.ui, this);
+    this.mapView = new MapView(this.ui, this);
+    this.passportView = new PassportView(this.ui, this);
+    this.card = new StudentCard(this.ui, this);
+    this.menus = new Menus(this.ui, this);
+    if (TouchControls.wanted()) this.touch = new TouchControls(this.ui, this);
+    this.infoEl = h('div', { class: 'info hidden', role: 'dialog', 'aria-live': 'polite' });
+    this.ui.appendChild(this.infoEl);
+    this.ui.appendChild(this.title.el); // keep the title on top
+    this.ui.appendChild(this.fade);
+    this.setupPassport();
+    this.applySettings();
+    this.hud.setPassport(this.stampCount(), this.passport.items.length);
+
+    const uh = w.named.find((b) => b.name === 'University Hall') || w.named[0];
+    this.rig.startTitle(new THREE.Vector3(uh.cx, uh.base, uh.cz));
+    this.title.progress(1, 'Ready');
+    this.state = 'title';
+    this.title.ready(!!this.save.look);
+    this.lastT = performance.now();
+    this.renderer.setAnimationLoop(() => this.frame());
+    if (import.meta.env.DEV) window.__game = this; // handy in the console while developing
+  }
+
+  decorateBuildings() {
+    for (const b of this.world.buildings) {
+      if (!b.name) continue;
+      const d = BUILDINGS[b.name];
+      b.label = d?.display || b.name;
+      if (d?.code) b.code = d.code;
+    }
+    this.world.named = this.world.buildings.filter((b) => b.name);
+  }
+
+  buildingInfo(b) {
+    const d = BUILDINGS[b.name] || {};
+    return { title: d.display || b.name || 'Building', code: d.code || b.code || null, blurb: d.blurb || null, built: d.built || null };
+  }
+
+  /** Start on the quad south of University Hall, looking up at its tower and archway. */
+  spawnPoint() {
+    const d = this.world.data;
+    const M_LAT = 111132.92 - 559.82 * Math.cos(2 * d.origin.lat * (Math.PI / 180));
+    const M_LON = 111412.84 * Math.cos(d.origin.lat * (Math.PI / 180));
+    const tx = (-79.91885 - d.origin.lon) * M_LON, tz = -(43.26339 - d.origin.lat) * M_LAT;
+    const want = { x: tx, z: tz + 42 };
+    let best = null, bd = Infinity;
+    for (const r of d.roads) {
+      if (r.c > 2) continue;
+      for (let i = 0; i < r.p.length; i += 2) {
+        const x = r.p[i], z = r.p[i + 1], dd = Math.hypot(x - want.x, z - want.z);
+        if (dd < bd && !this.world.buildingAt(x, z, 2)) (bd = dd), (best = { x, z });
+      }
+    }
+    const p = best || want;
+    this.towerPos = { x: tx, z: tz };
+    return { x: p.x, z: p.z, heading: Math.atan2(tx - p.x, tz - p.z) };
+  }
+
+  // ------------------------------------------------------------------------------------------------ street view
+  /** Opens the real place in Google Street View in a new tab (bearing: compass degrees, 0 = north). */
+  openStreetView(x, z, bearing = 0) {
+    const o = this.world.data.origin, R = Math.PI / 180;
+    const mLat = 111132.92 - 559.82 * Math.cos(2 * o.lat * R) + 1.175 * Math.cos(4 * o.lat * R);
+    const mLon = 111412.84 * Math.cos(o.lat * R) - 93.5 * Math.cos(3 * o.lat * R);
+    const lat = o.lat - z / mLat, lon = o.lon + x / mLon;
+    const hd = Math.round((((bearing % 360) + 360) % 360));
+    window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}&heading=${hd}&pitch=5&fov=90`, '_blank', 'noopener');
+  }
+
+  /** Street View from where you're standing, looking the way the camera looks. */
+  openStreetViewHere() {
+    const p = this.player.pos;
+    const f = new THREE.Vector3();
+    this.camera.getWorldDirection(f);
+    this.openStreetView(p.x, p.z, (Math.atan2(f.x, -f.z) * 180) / Math.PI);
+  }
+
+  /** Street View from the nearest path, looking at the building. */
+  openStreetViewOf(b) {
+    const p = this.nearestWalkable(b, 6, 60);
+    this.openStreetView(p.x, p.z, (Math.atan2(b.cx - p.x, -(b.cz - p.z)) * 180) / Math.PI);
+  }
+
+  /** A path point outside any building, near building b (for spawning and fast travel). */
+  nearestWalkable(b, minD = 4, maxD = 80) {
+    const w = this.world;
+    let best = null, bd = Infinity;
+    for (const r of w.data.roads) {
+      if (r.c > 3) continue;
+      const p = r.p;
+      for (let i = 0; i < p.length; i += 2) {
+        const x = p[i], z = p[i + 1];
+        const dc = Math.hypot(x - b.cx, z - b.cz);
+        if (dc > maxD + Math.sqrt(b.area)) continue;
+        let de = Infinity;
+        const o = b.o;
+        for (let k = 0; k < o.length; k += 2) {
+          const j = (k + 2) % o.length;
+          const ax = o[k], az = o[k + 1], dx = o[j] - ax, dz = o[j + 1] - az, l2 = dx * dx + dz * dz;
+          const t = l2 > 0 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
+          de = Math.min(de, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+        }
+        if (de < minD || pointInFlatRing(x, z, o) || w.buildingAt(x, z, 0.6)) continue;
+        if (de < bd) (bd = de), (best = { x, z });
+      }
+    }
+    return best || { x: b.cx + Math.sqrt(b.area), z: b.cz };
+  }
+
+  // ------------------------------------------------------------------------------------------------ passport
+  setupPassport() {
+    const w = this.world, d = w.data;
+    const M_LAT = 111132.92 - 559.82 * Math.cos(2 * d.origin.lat * (Math.PI / 180));
+    const M_LON = 111412.84 * Math.cos(d.origin.lat * (Math.PI / 180));
+    const proj = (lat, lon) => [(lon - d.origin.lon) * M_LON, -(lat - d.origin.lat) * M_LAT];
+    const items = [];
+    for (const it of PASSPORT) {
+      const t = it.target, out = { ...it, pos: null, test: null };
+      if (t.building) {
+        const b = w.named.find((x) => x.name === t.building);
+        if (!b) continue;
+        out.pos = { x: b.cx, z: b.cz };
+        out.test = (p) => w.buildingAt(p.x, p.z, 7) === b;
+      } else if (t.poi) {
+        const ps = d.pois.filter((x) => x.n === t.poi);
+        if (!ps.length) continue;
+        out.pos = { x: ps[0].x, z: ps[0].z };
+        out.points = ps;
+        out.test = (p) => ps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (t.r || 15));
+      } else if (t.art) {
+        const a = w.props.art.find((x) => x.name === t.art);
+        if (!a) continue;
+        out.pos = { x: a.x, z: a.z };
+        out.test = (p) => Math.hypot(a.x - p.x, a.z - p.z) < (t.r || 12);
+      } else if (t.place) {
+        const pl = w.places.find((x) => x.n.startsWith(t.place));
+        if (!pl) continue;
+        const [cx, cz] = flatCentroid(pl.o);
+        out.pos = { x: cx, z: cz };
+        out.test = (p) => pointInFlatRing(p.x, p.z, pl.o);
+      } else if (t.near) {
+        const [x, z] = proj(t.near[0], t.near[1]);
+        out.pos = { x, z };
+        out.test = (p) => Math.hypot(x - p.x, z - p.z) < t.r;
+      } else if (t.swim) {
+        out.test = () => this.player.mode === 'swim';
+      }
+      items.push(out);
+    }
+    this.passport = { items, stamps: this.save.stamps };
+  }
+
+  stampCount() {
+    return this.passport.items.filter((i) => this.passport.stamps[i.id]).length;
+  }
+
+  passportMarkers() {
+    return this.passport.items.filter((i) => i.pos).map((i) => ({ x: i.pos.x, z: i.pos.z, got: !!this.passport.stamps[i.id] }));
+  }
+
+  checkStamps() {
+    const p = this.player.pos;
+    for (const it of this.passport.items) {
+      if (this.passport.stamps[it.id] || !it.test) continue;
+      if (it.test(p)) {
+        this.passport.stamps[it.id] = Date.now();
+        this.save.stamps = this.passport.stamps;
+        writeSave(this.save);
+        const n = this.stampCount();
+        this.hud.stampMoment(it, n, this.passport.items.length);
+        this.hud.setPassport(n, this.passport.items.length);
+        break;
+      }
+    }
+  }
+
+  showOnMap(item) {
+    this.closePanels();
+    this.openMap();
+    if (item.pos) this.mapView.focusPoint({ x: item.pos.x, z: item.pos.z, name: item.title, blurb: item.description });
+  }
+
+  // ------------------------------------------------------------------------------------------------ search & travel
+  searchIndex() {
+    if (this._index) return this._index;
+    const out = [];
+    for (const b of this.world.named) {
+      const info = this.buildingInfo(b);
+      out.push({ name: info.title, code: info.code, building: b, text: `${info.title} ${b.name} ${info.code || ''}`.toLowerCase() });
+    }
+    const seen = new Set();
+    for (const p of this.world.data.pois) {
+      const key = p.n + Math.round(p.x / 50) + Math.round(p.z / 50);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: p.n, x: p.x, z: p.z, blurb: PLACES[p.n] || null, text: p.n.toLowerCase() });
+    }
+    for (const pl of this.world.places) {
+      if (!pl.n || pl.a < 400) continue;
+      const [x, z] = flatCentroid(pl.o);
+      out.push({ name: pl.n, x, z, blurb: AREAS[pl.n] || null, text: pl.n.toLowerCase() });
+    }
+    out.sort((a, b) => (a.building ? 0 : 1) - (b.building ? 0 : 1));
+    return (this._index = out);
+  }
+
+  async teleport(x, z, heading) {
+    this.fade.style.opacity = '1';
+    await new Promise((r) => setTimeout(r, 260));
+    this.player.place(x, z, heading ?? this.player.heading);
+    this.rig.snapBehind(this.player.heading);
+    this.rig.smoothTarget.set(0, 0, 0);
+    this.world.update(0, this.player.pos, this.camera.position);
+    this.fade.style.opacity = '0';
+  }
+
+  goTo(b) {
+    const p = this.nearestWalkable(b, 3, 60);
+    this.closePanels();
+    this.teleport(p.x, p.z, Math.atan2(b.cx - p.x, b.cz - p.z));
+    this.hud.toast(`You’re at ${this.buildingInfo(b).title}`);
+  }
+
+  goToPoint(x, z) {
+    this.closePanels();
+    const pos = new THREE.Vector3(x, 0, z);
+    const b = this.world.buildingAt(x, z);
+    if (b) this.world.ejectFrom(b, pos, 1.2);
+    this.teleport(pos.x, pos.z);
+  }
+
+  // ------------------------------------------------------------------------------------------------ states
+  play() {
+    if (!this.save.look) return this.openCard({ first: true });
+    this.startPlaying();
+  }
+
+  startPlaying() {
+    this.state = 'play';
+    this.title.hide();
+    this.hud.show(true);
+    this.rig.mode = 'third';
+    this.rig.dist = 6.5;
+    this.rig.pitch = 0.22;
+    this.rig.snapBehind(this.player.heading);
+    this.player.char.setVisible(true);
+    this.others.start();
+    this.input.enabled = true;
+    this.keysShownAt = performance.now();
+    this.hud.setKeysVisible(!this.touch);
+    this.touch?.show(true);
+    this.canvas.focus();
+  }
+
+  toTitle() {
+    this.closePanels(true);
+    this.state = 'title';
+    this.hud.show(false);
+    this.touch?.show(false);
+    this.title.show();
+    this.title.ready(!!this.save.look);
+    this.player.char.setVisible(false);
+    const uh = this.world.named.find((b) => b.name === 'University Hall') || this.world.named[0];
+    this.rig.startTitle(new THREE.Vector3(uh.cx, uh.base, uh.cz));
+  }
+
+  openMap() {
+    if (this.state === 'title') return;
+    this.closePanels(true);
+    this.state = 'map';
+    this.input.enabled = false;
+    this.mapView.show(this.player.pos);
+  }
+  closeMap() {
+    this.closePanels();
+  }
+
+  openPassport() {
+    if (this.state === 'title') return;
+    this.closePanels(true);
+    this.state = 'passport';
+    this.input.enabled = false;
+    this.passportView.show();
+  }
+
+  openSettings() {
+    const from = this.state;
+    this.closePanels(true);
+    this.settingsFrom = from === 'title' || from === 'loading' ? 'title' : 'play';
+    this.state = 'settings';
+    this.input.enabled = false;
+    this.menus.showSettings();
+  }
+
+  openCard({ first = false } = {}) {
+    this.closePanels(true);
+    this.cardFrom = first ? 'play-after' : this.state === 'title' ? 'title' : 'play';
+    this.state = 'card';
+    this.input.enabled = false;
+    this.title.hide();
+    this.hud.show(false);
+    this.rig.mode = 'portrait';
+    this.player.mode = 'walk';
+    this.card.show(this.save.look || DEFAULT_LOOK, { first });
+  }
+
+  previewLook(look) {
+    this.player.char.setLook(look);
+  }
+
+  closeCard(saveIt, look) {
+    if (saveIt) {
+      this.save.look = look;
+      writeSave(this.save);
+      this.player.char.setLook(look);
+      this.passportView.render?.();
+    } else this.player.char.setLook(this.save.look || DEFAULT_LOOK);
+    this.card.hide();
+    const from = this.cardFrom;
+    this.state = 'play';
+    if (from === 'title') this.toTitle();
+    else {
+      this.startPlaying();
+      if (from === 'play-after') this.hud.toast(`Welcome to McMaster, ${look.name.split(' ')[0]}. Find all ${this.passport.items.length} passport stamps.`, 5000);
+    }
+  }
+
+  pause() {
+    this.state = 'pause';
+    this.input.enabled = false;
+    this.menus.showPause();
+  }
+
+  /** Close whatever is open and go back to playing (or the title). */
+  closePanels(silent = false) {
+    this.mapView?.hide();
+    this.passportView?.hide();
+    this.menus?.hidePause();
+    this.menus?.hideSettings();
+    this.hideInfo();
+    if (silent) return;
+    if (this.state === 'settings' && this.settingsFrom === 'title') {
+      this.state = 'title';
+      return;
+    }
+    if (this.state === 'card') return;
+    if (this.state !== 'title' && this.state !== 'loading') {
+      this.state = 'play';
+      this.input.enabled = true;
+      this.rig.mode = this.rig.mode === 'first' ? 'first' : 'third';
+      this.canvas.focus();
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------ settings
+  setSetting(k, v) {
+    this.save.settings[k] = v;
+    writeSave(this.save);
+    this.applySettings();
+  }
+
+  setHours(hh) {
+    this.hours = ((hh % 24) + 24) % 24;
+  }
+
+  applySettings() {
+    const s = this.save.settings;
+    this.input.sensitivity = s.sensitivity;
+    this.input.invertY = s.invertY;
+    if (U.uSeason.value !== s.season) {
+      U.uSeason.value = s.season;
+      this.world.trees.setSeason(s.season);
+      this.world.gardens?.setSeason(s.season);
+    }
+    this.sky.day = SEASON_DAY[s.season];
+    const q = s.quality;
+    const dpr = devicePixelRatio || 1;
+    this.autoQuality = q === 'auto';
+    const pr = q === 'low' ? Math.min(dpr, 1) * 0.7 : q === 'medium' ? Math.min(dpr, 1) : q === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 1.25);
+    this.pixelRatio = pr;
+    this.resize();
+    this.sky.sun.castShadow = q !== 'low';
+    this.post.enabled = q !== 'low';
+    U.uWinDetail.value = q === 'low' ? 0 : 1;
+    this.post.setMSAA(q === 'high');
+    const size = q === 'high' ? 4096 : 2048;
+    if (this.sky.sun.shadow.mapSize.x !== size) {
+      this.sky.sun.shadow.mapSize.set(size, size);
+      this.sky.sun.shadow.map?.dispose();
+      this.sky.sun.shadow.map = null;
+    }
+    this.hud?.labels.classList.toggle('hidden', !s.labels);
+  }
+
+  // ------------------------------------------------------------------------------------------------ info cards & interaction
+  showInfo({ code, title, blurb, meta, anchor }) {
+    this.infoAnchor = anchor;
+    put(this.infoEl,
+      h('button', { class: 'close-x', 'aria-label': 'Close', onclick: () => this.hideInfo() }, '×'),
+      h('div', { class: 'hd' }, code ? h('div', { class: 'code' }, code) : null, h('h3', {}, title)),
+      meta ? h('div', { class: 'meta' }, meta) : null,
+      h('p', {}, blurb || 'No write-up for this one yet. It’s on the map, though: press M to see what’s around it.'),
+    );
+    this.infoEl.classList.remove('hidden');
+  }
+
+  hideInfo() {
+    this.infoEl?.classList.add('hidden');
+    this.infoAnchor = null;
+  }
+
+  findInteraction() {
+    const p = this.player.pos, w = this.world;
+    let best = null, bd = Infinity;
+    const consider = (d, it) => {
+      if (d < bd) (bd = d), (best = it);
+    };
+    if (this.player.mode === 'sit') return { type: 'stand', text: 'Stand up' };
+    if (this.player.mode !== 'swim') {
+      for (const b of w.props.benches) {
+        const d = Math.hypot(b.x - p.x, b.z - p.z);
+        if (d < 1.9) consider(d - 1.2, { type: 'bench', bench: b, text: 'Sit on the bench' });
+      }
+      for (const s of w.props.shares) {
+        const d = Math.hypot(s.x - p.x, s.z - p.z);
+        if (d < 4) consider(d - 1, { type: 'share', text: this.player.mode === 'bike' ? 'Dock your Bike Share bike' : 'Take a Hamilton Bike Share bike' });
+      }
+    }
+    for (const a of w.props.art) {
+      const d = Math.hypot(a.x - p.x, a.z - p.z);
+      if (d < 7) consider(d - 0.5, { type: 'info', text: `Look at ${a.name}`, info: { title: a.name, blurb: PLACES[a.name] || 'A piece of public art, marked on OpenStreetMap.', anchor: a } });
+    }
+    for (const q of w.data.pois) {
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < 9) consider(d + 0.5, { type: 'info', text: `Read about ${q.n}`, info: { title: q.n, blurb: PLACES[q.n] || null, meta: poiMeta(q), anchor: q } });
+    }
+    const b = w.buildingAt(p.x, p.z, 6); // same lookup as the location plate
+    if (b && b.name) {
+      const info = this.buildingInfo(b);
+      consider(5, { type: 'info', text: `Read about ${info.title}`, info: { code: info.code, title: info.title, blurb: info.blurb, meta: info.built ? `Opened ${info.built}` : null, anchor: { x: b.cx, z: b.cz, r: Math.sqrt(b.area) * 0.75 + 25 } } });
+    }
+    return best;
+  }
+
+  interact() {
+    const it = this.interaction;
+    if (!it) return;
+    if (it.type === 'bench') this.player.sit(it.bench);
+    else if (it.type === 'stand') {
+      this.player.mode = 'walk';
+      this.player.sitting = null;
+    } else if (it.type === 'share') {
+      this.player.toggleBike();
+    } else if (it.type === 'info') {
+      if (!this.infoEl.classList.contains('hidden') && this.infoAnchor === it.info.anchor) this.hideInfo();
+      else this.showInfo(it.info);
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------ frame
+  frame() {
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastT) / 1000);
+    this.lastT = now;
+    U.uTime.value += dt;
+    const s = this.save.settings;
+    const inp = this.input;
+
+    if (this.state === 'play' || this.state === 'title') this.hours = (this.hours + (dt * s.timeSpeed) / 60) % 24;
+
+    // keys
+    if (inp.hit('Escape')) {
+      if (this.state === 'play') {
+        if (!this.infoEl.classList.contains('hidden')) this.hideInfo();
+        else this.pause();
+      } else if (this.state === 'card') this.closeCard(false);
+      else if (this.state === 'title') {
+        /* nothing */
+      } else this.closePanels();
+    }
+    if (this.state === 'title' && inp.hit('Enter')) this.play();
+    if (this.state === 'play') {
+      if (inp.hit('KeyM')) this.openMap();
+      else if (inp.hit('KeyJ')) this.openPassport();
+      else if (inp.hit('KeyC')) this.openCard();
+      if (inp.hit('KeyB')) {
+        this.player.toggleBike();
+      }
+      if (inp.hit('KeyE')) this.interact();
+      if (inp.hit('Enter') || inp.hit('Slash')) {
+        inp.down.clear();
+        if (document.pointerLockElement) document.exitPointerLock();
+        this.hud.openChat((t) => this.others.say(t));
+      }
+      if (inp.hit('KeyG')) this.others.toggleTag();
+      if (inp.hit('KeyV')) {
+        this.rig.mode = this.rig.mode === 'first' ? 'third' : 'first';
+        if (this.rig.mode === 'third') this.rig.dist = Math.max(this.rig.dist, 4);
+      }
+      if (inp.hit('KeyH')) {
+        this.keysHidden = !this.keysHidden;
+        this.hud.setKeysVisible(!this.keysHidden);
+      }
+    } else if ((this.state === 'map' && inp.hit('KeyM')) || (this.state === 'passport' && inp.hit('KeyJ'))) this.closePanels();
+
+    // simulation
+    const p = this.player;
+    if (this.state === 'play') {
+      p.update(dt, inp, this.rig.yaw);
+      this.rig.update(dt, inp, p);
+    } else if (this.state === 'card') {
+      inp.enabled = true;
+      const l = inp.takeLook();
+      inp.enabled = false;
+      p.heading -= l.dx * 0.012;
+      p.sync();
+      p.char.animate(dt, { speed: 0, mode: 'walk' });
+      this.rig.update(dt, inp, p);
+    } else {
+      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk' });
+      inp.takeLook();
+      inp.takeWheel();
+      this.rig.update(dt, inp, p);
+    }
+
+    const focus = this.state === 'title' ? this.rig.fly.center : p.pos;
+    this.world.update(dt, focus, this.camera.position);
+    this.life.update(dt, p, U.uNight.value, this.camera);
+    this.others.update(dt);
+    this.sky.day = SEASON_DAY[s.season];
+    this.sky.update(s.season === 2 ? this.hours + 1 : this.hours, this.camera, focus);
+
+    if (this.state === 'play' || this.state === 'map' || this.state === 'passport' || this.state === 'pause' || this.state === 'settings') this.updateHud(dt);
+
+    this.post.render(this.scene, this.camera);
+    if (this.autoQuality) this.adaptQuality(dt);
+    inp.endFrame();
+  }
+
+  updateHud(dt) {
+    const T = this.timers, p = this.player, w = this.world;
+    this.hud.setTime(this.hours, U.uNight.value > 0.5);
+    if (this.state === 'play') {
+      if (!this.keysHidden && this.keysShownAt && performance.now() - this.keysShownAt > 25000) {
+        this.keysHidden = true;
+        this.hud.setKeysVisible(false);
+      }
+      if ((T.where -= dt) < 0) {
+        T.where = 0.4;
+        let d = w.describe(p.pos.x, p.pos.z);
+        if (d.kind === 'building' && d.ref) {
+          const info = this.buildingInfo(d.ref);
+          d = { ...d, title: info.title, sub: info.code || '' };
+        }
+        if (p.mode === 'swim') d = { title: 'Cootes Paradise', sub: '', kind: 'water', note: 'Swimming. Probably not recommended.' };
+        this.hud.setWhere(d);
+      }
+      if ((T.interact -= dt) < 0) {
+        T.interact = 0.15;
+        this.interaction = this.findInteraction();
+        this.hud.setPrompt(this.interaction?.text);
+        if (this.infoAnchor && Math.hypot(this.infoAnchor.x - p.pos.x, this.infoAnchor.z - p.pos.z) > (this.infoAnchor.r || 30)) this.hideInfo();
+      }
+      if ((T.stamps -= dt) < 0) {
+        T.stamps = 0.4;
+        this.checkStamps();
+      }
+      if ((T.save -= dt) < 0) {
+        T.save = 10;
+        this.save.hours = this.hours;
+        writeSave(this.save);
+      }
+    } else this.hud.setPrompt(null);
+    this.hud.drawMinimap(this.minimapBitmap, w.bounds, p.pos.x, p.pos.z, this.rig.yaw, 1, this.passportMarkers().filter((m) => !m.got), this.others.positions());
+    if (this.save.settings.labels && this.state === 'play') {
+      if ((T.labels -= dt) < 0) {
+        T.labels = 0.25;
+        this.labelItems = this.computeLabels();
+      }
+      this.hud.updateLabels(this.camera, this.labelItems);
+    } else this.hud.updateLabels(this.camera, []);
+  }
+
+  computeLabels() {
+    const cam = this.camera.position, w = this.world;
+    const list = [];
+    for (const b of w.named) {
+      const d = Math.hypot(b.cx - cam.x, b.cz - cam.z);
+      if (d > 190 || d < 6) continue;
+      list.push({ b, d });
+    }
+    list.sort((a, b) => a.d - b.d);
+    const out = [];
+    for (const { b, d } of list.slice(0, 12)) {
+      const anchor = new THREE.Vector3(b.cx, b.top + 2.5, b.cz);
+      const clear = w.rayClear(cam, anchor, 0, b);
+      if (clear < 0.999) continue;
+      const info = this.buildingInfo(b);
+      out.push({ key: b.index, x: b.cx, y: b.top + 2.5, z: b.cz, name: info.title, code: info.code, dist: d, alpha: clamp(1 - (d - 120) / 70, 0, 1) });
+      if (out.length >= 7) break;
+    }
+    return out;
+  }
+
+  /** Auto quality: lower the render scale only after sustained slow frames, and win it back when there's headroom. */
+  adaptQuality(dt) {
+    this.qa = this.qa || { t: 0, n: 0, slow: 0, warm: 6, bad: 0 };
+    const q = this.qa;
+    if (this.state !== 'play') return;
+    if (q.warm > 0) return void (q.warm -= dt); // shaders compiling, trees streaming in
+    q.n++;
+    q.t += dt;
+    if (dt > 1 / 36) q.slow++;
+    if (q.t < 2.5) return;
+    const slowShare = q.slow / q.n;
+    q.t = q.n = q.slow = 0;
+    const max = Math.min(devicePixelRatio || 1, 1.25), min = 0.75;
+    let pr = this.pixelRatio;
+    if (slowShare > 0.5) {
+      if (++q.bad >= 2) (pr = Math.max(min, pr - 0.1)), (q.bad = 0);
+    } else {
+      q.bad = 0;
+      if (slowShare < 0.05 && pr < max) pr = Math.min(max, pr + 0.05);
+    }
+    if (pr !== this.pixelRatio) {
+      this.pixelRatio = pr;
+      this.resize();
+    }
+  }
+}
+
+function poiMeta(q) {
+  const k = { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', food_court: 'Food court', bar: 'Bar', pub: 'Pub', library: 'Library', pharmacy: 'Pharmacy', cinema: 'Cinema', theatre: 'Theatre', shop: 'Shop', ice_cream: 'Ice cream', bank: 'Bank', bus_station: 'Bus terminal', fitness_centre: 'Fitness centre', sports_centre: 'Sports centre', viewpoint: 'Viewpoint', artwork: 'Artwork', clinic: 'Clinic', dentist: 'Dentist', community_centre: 'Community centre' }[q.k];
+  return [k, q.cu ? q.cu.split(';').slice(0, 2).join(', ').replace(/_/g, ' ') : null].filter(Boolean).join(', ') || null;
+}

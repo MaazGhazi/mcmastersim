@@ -1,0 +1,24 @@
+{
+  "name": "mcmaster-simulator",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A walkable, 1:1 stylised McMaster University campus in your browser. Unofficial fan project.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "data:fetch": "node scripts/fetch-osm.mjs && node scripts/fetch-dem.mjs && node scripts/fetch-lidar.mjs",
+    "data:build": "node scripts/build-world.mjs",
+    "data": "npm run data:fetch && npm run data:build"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "pngjs": "^7.0.0",
+    "vite": "^8.4.0"
+  }
+}
