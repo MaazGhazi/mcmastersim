@@ -21,6 +21,11 @@
 //   penthouse: false to leave the roof bare; relief: false for no piers; parapet: false for no parapet
 //   (zones can also carry piers: { w, d, span } — pilasters between the windows, up through `span` zones)
 
+const TOWER_60S = {
+  c: 0x7d6656, m: 'brick', w: 0, t: 0xa69c90, relief: false,
+  ornaments: [{ kind: 'strips', min: 9, every: 11, inset: 2.2, w: 4.8, fins: 4, finD: 0.45, finC: 0x9d958a, floor: 3.4, from: 1.2, top: 1.2, win: 2.0, panel: 0x857c72, glass: [0.8, 0.86, 0.9] }],
+};
+
 export const MATERIALS = ['auto', 'rubble', 'ashlar', 'brick', 'precast', 'concrete', 'metal', 'glass'];
 
 const GOTHIC_STONE = { c: 0x7f7465, m: 'rubble', w: 4, t: 0xd2c9b4 };
@@ -45,6 +50,10 @@ const HUB_TOP = { c: 0xe4e5e3, m: 'metal', w: 10, t: 0xd6d8d7, relief: false, pe
 const LA_PRECAST = { c: 0xcac4ba, m: 'precast', w: 15, t: 0xdfe3e6, zones: [{ h: 5, w: 3, m: 'glass', c: 0x4f5c63 }, { h: 'fill', w: 15 }] };
 const LA_SLOT = { c: 0x323c43, m: 'glass', w: 3, t: 0x3c4246, relief: false, penthouse: false };
 const LA_LOBBY = { c: 0x6f838d, m: 'glass', w: 3, t: 0x3c4246, relief: false, penthouse: false };
+// the Commons Building: plain red-brown brick under a dark metal coping, nearly windowless
+const COMMONS = { c: 0x8b4a37, m: 'brick', w: 0, t: 0x6a5c55, relief: false, penthouse: false };
+// the ITB: tan-pink rock-faced stone with paler blocks, ribbons of teal glass in groups, a pale coping
+const ITB_STONE = { c: 0xbc9a78, m: 'ashlar', w: 11, t: 0xd9cfbf };
 const JHE_DRUM ={ c: 0xb7a486, m: 'ashlar', w: 0, t: 0xcbbd9f, relief: false, penthouse: false };
 
 export const FACADES = {
@@ -84,10 +93,11 @@ export const FACADES = {
       { kind: 'dormers', at: [7, 12, 17], v: 4.6, face: 'v+', y: 8.3, w: 3, wall: 1.7, gable: 1.9 },
     ],
   },
-  // 1960s towers: dark brown brick (Kenneth Taylor redder), deep brick piers between tall recessed window slots
-  'Togo Salmon Hall': { c: 0x6f4b3b, m: 'brick', w: 10, t: 0xc2bdb3 },
-  'Chester New Hall': { c: 0x6c4a3c, m: 'brick', w: 10, t: 0xc2bdb3 },
-  'Kenneth Taylor Hall': { c: 0x8a5442, m: 'brick', w: 10, t: 0xc0bab0 },
+  // 1960s towers (from Street View): plain walls of greyish-brown brick, the windows gathered into tall bays framed by
+  // pale precast fins that run the full height, each floor a row of narrow windows between the fins over a grey panel
+  'Togo Salmon Hall': { ...TOWER_60S },
+  'Chester New Hall': { ...TOWER_60S },
+  'Kenneth Taylor Hall': { ...TOWER_60S },
   // grey rough-faced limestone in courses, a tall stone portico of square piers round the doors
   'Burke Science Building': { c: 0xb4ada0, m: 'rubble', w: 1, t: 0xd3cec3 },
   'General Sciences Building': { c: 0xb4ada0, m: 'rubble', w: 1, t: 0xd3cec3 },
@@ -102,10 +112,13 @@ export const FACADES = {
       { h: 1.8, w: 3, m: 'glass', c: 0x5d6b74 },
     ],
   },
-  // MDCL: pale precast panels with tall slot windows over a dark stone base
+  // MDCL (NORR, 2005), from photos: grey stone and metal-panel blocks with long bands of windows over a base of
+  // split-face buff block, and on the north-west corner the great curved wall of green-blue glass of the atrium,
+  // all the way up, capped by a thin metal brow
   'Michael G. DeGroote Centre for Learning and Discovery': {
-    c: 0xc9c2b2, m: 'precast', w: 10, t: 0xdcd5c6,
-    zones: [{ h: 1.4, w: 0, m: 'ashlar', c: 0x8f8a80 }, { h: 'fill', w: 10 }],
+    c: 0x9d988f, m: 'precast', w: 11, t: 0xd4d1ca,
+    zones: [{ h: 4.6, w: 1, m: 'rubble', c: 0xb9ae99 }, { h: 'fill', w: 11 }],
+    ornaments: [{ kind: 'curtain', edges: [[8, 12]], tint: [0.78, 1.12, 1.04], floor: 4.2, brow: 1.6 }],
   },
   // the Museum of Art is the original 1951 Mills Library: buff-grey coursed stone with wide windows in pale surrounds
   'McMaster Museum of Art': { c: 0x958a78, m: 'rubble', w: 1, t: 0xd4ccbb, relief: false },
@@ -147,17 +160,43 @@ export const FACADES = {
       { id: 'south', at: [-30, 7, -35, -12], h: 11.5, lv: 3, fac: { c: 0xa9563a, m: 'brick', w: 11, t: 0x6f5a4f, zones: [{ h: 5.2, w: 3, m: 'glass', c: 0x4b555a, inset: 3, soffit: 0x7d4430 }, { h: 'fill', w: 11 }] } },
     ],
   },
-  // the Information Technology Building (1990s): four storeys of tan rock-faced stone with smooth paler bands, windows
-  // in groups between stone pilasters, round a courtyard garden open to the south. From photos.
-  'Information Technology Building': { c: 0xb2a289, m: 'ashlar', w: 1, t: 0xd8cfbd, h: 16, lv: 4 },
+  // the Information Technology Building: three and four storeys of tan-pink rock-faced stone in big courses, ribbons of
+  // teal glass, round a courtyard garden open to the south. On the east front the entrance pavilion stands out and up
+  // past the wings: dressed stone, four pilasters, two tiers of glass with carved panels between, a plain attic (the
+  // old school's friezes were kept). From photos (u north, v east).
+  'Information Technology Building': {
+    ...ITB_STONE,
+    zones: [{ h: 0.9, w: 0, m: 'ashlar', c: 0xc4b199, band: { d: 0.1, h: 0.22, c: 0xd9cfbf } }, { h: 'fill', w: 11 }],
+    ornaments: [{ kind: 'pavilion', u: 12.1, v: 36.2, face: 'v+', w: 15.6, h: 16.8, ent: 11.6, d: 0.8, c: 0xc7a687 }],
+  },
   // the Psychology Building (1970s): brown brick over pale board-formed concrete, deep-set windows
   'Psychology Building': { c: 0x84634f, m: 'brick', w: 13, t: 0xc6c1b6, zones: [{ h: 1.2, w: 0, m: 'concrete', c: 0xb9b4aa }, { h: 'fill', w: 13 }] },
   // the DeGroote School of Business: orange-tan brick, a grid of square windows, a recessed entrance
   'DeGroote School of Business': { c: 0xb2845f, m: 'brick', w: 1, t: 0xd8cbb5 },
   // the McLean Centre for Collaborative Discovery (2024): a ten-storey tower of blue glass framed in copper-brown fins
   'McLean Centre for Collaborative Discovery': { c: 0x5f7f96, m: 'glass', w: 3, t: 0x9a6442, penthouse: false },
-  // the Commons Building: a big red-brown brick box with few windows, over a dark recessed ground floor
-  'Commons Building': { c: 0x8b4a37, m: 'brick', w: 0, t: 0xa8a39a, h: 11, lv: 2, zones: [{ h: 3.6, w: 3, m: 'glass', c: 0x3f474c, inset: 3, soffit: 0x5a3a2e }, { h: 'fill', w: 0 }] },
+  // the Commons Building (Centro): a big windowless box of red-brown brick under a dark metal coping. Only on the
+  // north-east corner does it stand out over a walkway on brick piers, with Centro's glass shopfront and the Commons
+  // doors set back under a pale concrete soffit; the rest of the ground floor is plain brick. The dining hall in the
+  // middle rises a little higher. A covered walkway tunnels right through it north to south, linking the paths
+  // between Brandon, Whidden and the Peter George Centre. From photos (u west, v north).
+  'Commons Building': {
+    ...COMMONS, h: 12.5, lv: 2,
+    // the walkway under the building: in from the PG side (east, under the overhang) to the Centro doors, where it
+    // meets the run between Whidden (south) and Brandon and Woodstock (north). Low, wide, dark brown brick, a white
+    // ceiling with lamps. From Street View.
+    passages: [[3.3, 3.4, 0, 1, 1, -113.0, -170.3, -136.2, -170.3], [2.8, 3.4, 0, 1, 1, -136.2, -158.0, -136.2, -186.45]],
+    passageWall: 0x5c4539,
+    ornaments: [{ kind: 'tunnel', centro: [-139.0, -170.3, 'east'], mouth: [-113.0, -170.3] }],
+    blocks: [
+      { id: 'tunnel', at: [-11.5, -0.9, 4.9, 14], h: 11, lv: 2, fac: COMMONS },
+      { id: 'porch', at: [-21.6, -11.5, 4.9, 14], h: 11, lv: 2, fac: { ...COMMONS, zones: [{ h: 3.8, w: 3, m: 'glass', c: 0x48535a, inset: 3.2, soffit: 0xc9c4b8, columns: { r: 0.4, every: 5.2, c: 0x7c3f30 } }, { h: 'fill', w: 0 }] } },
+      { id: 'east', at: [-32, -21.6, -16, 4.9], h: 11, lv: 2, fac: COMMONS },
+      { id: 'hall', at: [-21.6, 14, -21, 4.9], h: 12.5, lv: 2, fac: { ...COMMONS, penthouse: { inset: 6 } } },
+      { id: 'west', at: [14, 32, -21, 4.9], h: 11, lv: 3, fac: { ...COMMONS, w: 10 } },
+      { id: 'north', at: [-0.9, 32, 4.9, 21], h: 11, lv: 3, fac: { ...COMMONS, w: 10 } },
+    ],
+  },
   // the E.T. Clarke Centre: red brick labs, industrial windows
   'E.T. Clarke Centre': { c: 0x8d4b38, m: 'brick', w: 6, t: 0xbdb5a6 },
   // the Institute for Applied Health Sciences (2007): buff precast with rounded corners, ribbons of blue-tinted glass
@@ -166,10 +205,19 @@ export const FACADES = {
   'Gerald Hatch Centre': { c: 0xa3a6a8, m: 'metal', w: 11, t: 0x6f7477, zones: [{ h: 4.4, w: 3, m: 'glass', c: 0x55646b }, { h: 'fill', w: 11 }] },
   // the 1950s–60s nuclear labs: pale precast with ribbon windows; the reactor is a tall windowless pale drum
   'Nuclear Research Building': { c: 0xcfcac0, m: 'precast', w: 11, t: 0xdedad2 },
-  'McMaster Nuclear Reactor': { c: 0xd9d3c5, m: 'concrete', w: 0, t: 0xcfc9bb, relief: false, penthouse: false },
+  // the reactor (1959): a twelve-sided drum of pale concrete on a grooved podium, drawn by hand (src/world/landmarks.js)
+  'McMaster Nuclear Reactor': { c: 0xd9d3c5, m: 'concrete', w: 0, t: 0xcfc9bb, relief: false, penthouse: false, hide: true, ornaments: [{ kind: 'reactor', r: 12.3, h: 16.8, podium: 4.3, door: 0.4 }] },
   'Tandem Accelerator Building': { c: 0xc4c2bc, m: 'precast', w: 11, t: 0xd6d4ce },
   // Alumni Memorial Hall: a small Tudor-Gothic hall of red brick with stone dressings under steep slate gables
-  'Alumni Memorial Hall': { c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1, h: 8, lv: 2, roof: { r: 1, h: 5, c: 0x5d6268 } },
+  // (one gabled roof over the whole L came down to the ground: each wing has its own roof)
+  'Alumni Memorial Hall': {
+    c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1, h: 12, lv: 2,
+    blocks: [
+      { id: 'hall', at: [-17.6, 17.6, -9, 5.9], h: 12, lv: 2, roof: { r: 1, h: 4.8, c: 0x5d6268 }, fac: { c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1 } },
+      { id: 'wing', at: [-17.6, 1.6, 5.9, 12.3], h: 10.8, lv: 2, roof: { r: 1, h: 3.8, c: 0x5d6268 }, fac: { c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1 } },
+      { id: 'porch', at: [-17.6, -6.5, -12.3, -9], h: 4.2, lv: 1, fac: { c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1 } },
+    ],
+  },
   'Ivor Wynne Centre': { c: 0xc2ab84, m: 'brick', w: 11, t: 0xd3cbbb },
   // The David Braley Athletic Centre (2007): along Stearn Drive a three-storey front of warm taupe metal panels over
   // a ground floor of glass, a two-storey glass entrance under a deep canopy with the centre's name on its fascia, and
@@ -285,9 +333,13 @@ export const FACADES = {
     // the glass entrance porch on the east side, in dark bronze frames (u south, v west)
     annexes: [{ kind: 'lobby', u: [-1.5, 5.5], v: [-15.6, -11.6], h: 4.4, door: true, face: 'v-', fac: { c: 0x4c4843, m: 'glass', w: 3, t: 0x3b3631, relief: false, penthouse: false } }],
   },
-  // Woodstock Hall: Brandon's neighbour and of the same era, an L of seven storeys in the same red-brown brick, its
-  // windows in narrow vertical stacks with dark panels between the floors, set between plain brick piers.
-  'Woodstock Hall': { c: 0x7d3b2d, m: 'brick', w: 10, t: 0xb9b3a8, h: 20, lv: 7 },
+  // Woodstock Hall: Brandon's neighbour and of the same era, seven storeys of orange-red brick stepped in and out,
+  // under a thin dark coping. No windows in the brick itself: they all sit in tall stacks, a window over a dark grey
+  // panel on every floor, spaced out along each stretch of wall. From photos.
+  'Woodstock Hall': {
+    c: 0x8c4a3a, m: 'brick', w: 0, t: 0x6a6460, h: 20, lv: 7, relief: false,
+    ornaments: [{ kind: 'strips', min: 4, every: 5.5, inset: 0.9, w: 1.5, floor: 2.82, from: 0.3, top: 0.5, win: 1.3, panel: 0x4f5355, glass: [0.95, 1.0, 1.04] }],
+  },
   // Hedden Hall: six storeys, a ground floor of buff split-face stone under red-brown brick, the windows paired
   // with tan panels between the floors.
   'Hedden Hall': {
@@ -303,16 +355,37 @@ export const FACADES = {
       { h: 3.1, w: 1, band: { d: 0.1, h: 0.26, c: 0xc9c4b8 } }, { h: 'fill', w: 1 },
     ],
   },
-  // The West Quad: Bates (apartments) and Moulton, five storeys of dark red-brown brick stepped back and forth in short
-  // blocks, the windows in narrow vertical stacks with grey-green panels between the floors
-  'Bates Residence': { c: 0x763a2d, m: 'brick', w: 10, t: 0x8f9892, h: 16.5, lv: 5 },
-  'Moulton Hall': { c: 0x7a3c2e, m: 'brick', w: 10, t: 0x8f9892, h: 15, lv: 5 },
-  // Matthews Hall: four storeys of red brick; along Scholars Road a row of glazed bays in dark frames stands out of
-  // the wall over the ground floor, up to the eaves (u east, v south)
+  // Bates Residence (apartments): five storeys of orange-red brick stepped back and forth in short blocks, under a
+  // thin pale coping; single windows in the brick, and at the ends of each stretch of wall a column of windows over
+  // grey panels set into it. From photos.
+  'Bates Residence': {
+    c: 0x9c4b36, m: 'brick', w: 1, t: 0xcfcac0, h: 16.5, lv: 5, relief: false,
+    ornaments: [{ kind: 'strips', min: 8, w: 1.5, inset: 0.6, floor: 3.2, panel: 0x8f9492 }],
+  },
+  // Moulton Hall (1960s): four storeys, a frame of white concrete (a slab edge at every floor and a column between
+  // every pair of windows) filled in with red brick, teal panels under the windows. From photos.
+  'Moulton Hall': {
+    c: 0x94493a, m: 'brick', w: 1, t: 0xe4e1da, h: 14, lv: 4, relief: false,
+    zones: [
+      { h: 1.6, w: 0, m: 'concrete', c: 0xbdb7ac, band: { d: 0.16, h: 0.34, c: 0xe8e5de } },
+      { h: 3.0, w: 1, band: { d: 0.16, h: 0.34, c: 0xe8e5de }, piers: { w: 0.42, d: 0.16, span: 4, c: 0xe8e5de } }, { h: 3.0, w: 1, band: { d: 0.16, h: 0.34, c: 0xe8e5de } },
+      { h: 3.0, w: 1, band: { d: 0.16, h: 0.34, c: 0xe8e5de } }, { h: 'fill', w: 1 },
+    ],
+  },
+  // Matthews Hall: four storeys of dark red brick in wings under steep standing-seam roofs of pale grey metal, the
+  // brick gable ends rising to the ridge; along Scholars Road a row of glazed bays in dark frames stands out of the
+  // wall over the ground floor, up to the eaves (u east, v south).
   'Matthews Hall': {
-    c: 0x86412f, m: 'brick', w: 1, t: 0xc9c6bd,
-    blocks: [{ id: 'm', at: [-30, 30, -30, 30], h: 14.5, lv: 4, fac: { c: 0x86412f, m: 'brick', w: 1, t: 0xc9c6bd } }],
-    bays: [-22, -15.5, -1, 4.5, 14, 20].map((at) => ({ block: 'm', face: 'e', at, w: 2.8, from: 3.6, top: 1.0, frame: 0x2f3335, tint: [0.5, 0.56, 0.6] })),
+    c: 0x7c3729, m: 'brick', w: 1, t: 0xc9c6bd,
+    blocks: [
+      { id: 'w', at: [-26, -11.7, -25, 8], h: 15.5, lv: 4, roof: { r: 1, h: 3.8, c: 0xaab0b3 }, fac: { c: 0x7c3729, m: 'brick', w: 1, t: 0xc9c6bd } },
+      { id: 'sw', at: [-26, -7.45, 8, 25], h: 15.5, lv: 4, roof: { r: 1, h: 3.8, c: 0xaab0b3 }, fac: { c: 0x7c3729, m: 'brick', w: 1, t: 0xc9c6bd } },
+      { id: 's', at: [-7.45, 26, 6, 25], h: 15.5, lv: 4, roof: { r: 1, h: 3.8, c: 0xaab0b3 }, fac: { c: 0x7c3729, m: 'brick', w: 1, t: 0xc9c6bd } },
+    ],
+    bays: [
+      ...[-22, -15.5].map((at) => ({ block: 'sw', face: 'e', at, w: 2.8, from: 3.6, top: 4.8, frame: 0x2f3335, tint: [0.5, 0.56, 0.6] })),
+      ...[-1, 4.5, 14, 20].map((at) => ({ block: 's', face: 'e', at, w: 2.8, from: 3.6, top: 4.8, frame: 0x2f3335, tint: [0.5, 0.56, 0.6] })),
+    ],
   },
   // Mary E. Keyes Residence (2004): a long six-storey slab of orange-red brick down the west side, white-framed
   // windows over a pale stone base, tall windowless brick stair shafts, a three-storey glass entrance on the east

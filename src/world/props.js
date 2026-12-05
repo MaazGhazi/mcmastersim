@@ -82,8 +82,51 @@ function figure(pose, bronze = '#7a5a3a') {
 function eagle(x, y, z, s, ry, col) {
   return [box(0.7 * s, 0.08 * s, 0.18 * s, col, { x, y, z, ry, rz: 0.25 }), box(0.7 * s, 0.08 * s, 0.18 * s, col, { x, y, z, ry, rz: -0.25 }), box(0.14 * s, 0.14 * s, 0.4 * s, col, { x, y, z, ry })];
 }
+/**
+ * Senator William McMaster (Zaso Hajdu, 2014) by University Hall: no plinth, a life-size bronze of the Senator in a
+ * frock coat sitting at one end of a long dark park bench, legs crossed, one arm along the back, so you can sit with
+ * him. On a small paved circle. Faces +z (the seat's front).
+ */
+function senatorBench() {
+  const IRON = '#2c2e30', BZ = '#5b4631', BZD = '#4a3827';
+  const p = [cyl(2.5, 2.5, 0.08, '#a8a398', { y: 0.04 }, 18)];
+  const L = 3.0;
+  // the bench: slats on the seat and back, cast-iron ends with arms
+  for (let k = 0; k < 5; k++) p.push(box(L, 0.04, 0.075, IRON, { y: 0.46, z: -0.12 + k * 0.105 }));
+  for (let k = 0; k < 4; k++) p.push(box(L, 0.075, 0.035, IRON, { y: 0.62 + k * 0.12, z: -0.24 - k * 0.025, rx: -0.2 }));
+  for (const x of [-L / 2, L / 2]) {
+    p.push(box(0.06, 0.46, 0.06, IRON, { x, y: 0.23, z: 0.3 }), box(0.06, 0.95, 0.06, IRON, { x, y: 0.48, z: -0.28, rx: -0.15 }));
+    p.push(box(0.07, 0.05, 0.62, IRON, { x, y: 0.72, z: 0.04 }), box(0.06, 0.28, 0.05, IRON, { x, y: 0.58, z: 0.32 }));
+  }
+  // the Senator, at the right-hand end
+  const X = 0.82;
+  p.push(box(0.44, 0.2, 0.46, BZ, { x: X, y: 0.57, z: 0.1 })); // seat of the coat
+  p.push(box(0.46, 0.62, 0.27, BZ, { x: X, y: 0.95, z: -0.06, rx: -0.1 })); // body in the frock coat
+  p.push(box(0.5, 0.36, 0.08, BZD, { x: X, y: 0.62, z: -0.2, rx: 0.15 })); // coat tails over the seat back
+  p.push(box(0.16, 0.06, 0.04, '#6b543b', { x: X, y: 1.17, z: 0.08 })); // collar and tie
+  p.push(cyl(0.065, 0.075, 0.1, BZ, { x: X, y: 1.31, z: -0.04 }, 8));
+  p.push(sph(0.125, BZ, { x: X, y: 1.45, z: -0.03, s: [0.9, 1.1, 1] }, 1)); // head
+  p.push(sph(0.09, BZD, { x: X, y: 1.37, z: 0.02, s: [1.1, 0.7, 0.9] }, 1)); // beard along the jaw
+  // legs, the right crossed over the left
+  p.push(box(0.15, 0.15, 0.48, BZD, { x: X - 0.11, y: 0.56, z: 0.38 })); // left thigh
+  p.push(box(0.13, 0.5, 0.13, BZD, { x: X - 0.11, y: 0.3, z: 0.6 })); // left shin
+  p.push(box(0.12, 0.08, 0.26, IRON, { x: X - 0.11, y: 0.08, z: 0.66 }));
+  p.push(box(0.15, 0.15, 0.5, BZD, { x: X - 0.02, y: 0.69, z: 0.38, ry: -0.25 })); // right thigh, over the left knee
+  p.push(box(0.13, 0.46, 0.13, BZD, { x: X - 0.12, y: 0.52, z: 0.7, rx: 0.5 })); // right shin, swinging down
+  p.push(box(0.12, 0.08, 0.26, IRON, { x: X - 0.12, y: 0.31, z: 0.86, rx: 0.5 }));
+  // the left arm along the back of the bench, the right hand on his knee
+  p.push(box(0.12, 0.12, 0.3, BZ, { x: X - 0.27, y: 1.08, z: -0.12, rx: 0.3 }));
+  p.push(box(0.45, 0.1, 0.1, BZ, { x: X - 0.55, y: 1.0, z: -0.27 }));
+  p.push(sph(0.055, BZ, { x: X - 0.8, y: 1.0, z: -0.27 }, 0));
+  p.push(box(0.12, 0.38, 0.12, BZ, { x: X + 0.27, y: 0.95, z: -0.02, rz: -0.1 }));
+  p.push(box(0.11, 0.11, 0.36, BZ, { x: X + 0.2, y: 0.76, z: 0.22, ry: 0.35 }));
+  p.push(sph(0.055, BZ, { x: X + 0.1, y: 0.76, z: 0.42 }, 0));
+  return merge(p);
+}
+
 function artwork(name, type) {
   const n = (name || '').toLowerCase();
+  if (n.includes('william mcmaster')) return senatorBench();
   if (n.includes('eagles')) {
     const p = [plinth(1.4, 1.6)].concat(figure('raise').map((g) => g.translate(0, 1.4, 0)));
     p.push(...eagle(0.5, 4.6, 0.1, 1.2, 0.4, '#6e5236'), ...eagle(-0.6, 5.1, -0.2, 1.0, -0.6, '#6e5236'), ...eagle(0.1, 5.6, 0.3, 0.9, 1.2, '#6e5236'));
@@ -135,7 +178,7 @@ function glowTexture() {
 }
 
 // ------------------------------------------------------------------------------------------------ build
-export function buildProps(data, hf) {
+export function buildProps(data, hf, world) {
   const group = new THREE.Group();
   group.name = 'props';
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
@@ -184,7 +227,8 @@ export function buildProps(data, hf) {
     return im;
   };
 
-  const P = data.props;
+  // the map sometimes drops a pole or a bin inside a building's outline (the flagpole in University Hall's archway)
+  const P = world?.buildingAt ? Object.fromEntries(Object.entries(data.props).map(([k, list]) => [k, list.filter((it) => !world.buildingAt(it[0], it[1]))])) : data.props;
   // lamps: tall cobra-heads by streets, post-top lanterns on walkways
   const street = [], walk = [];
   for (const l of P.lamp) {

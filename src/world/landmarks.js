@@ -718,7 +718,76 @@ function wallAt(F, u, v, face) {
  *   fronts of a sawtooth of projecting bays, McKay Hall), a column of glass `w` wide with a grey panel at each
  *   floor, and a copper roof sloping back from the top of the wall.
  */
-function ornaments(M, F, b, f, base, hf) {
+/**
+ * The McMaster Nuclear Reactor (1959): a tall twelve-sided drum of pale concrete under a heavy coping, its faces split
+ * by fine joints, standing on a lower podium ringed with horizontal grooves; a low dome on top, a ladder in a safety
+ * cage up the side from a small entrance block, and a downpipe. From photos (the map's own shape is hidden, `hide`).
+ */
+function reactor(M, b, o, base, hf) {
+  const ring = toPts(b.o);
+  let cx = 0, cz = 0;
+  for (const [x, z] of ring) (cx += x), (cz += z);
+  cx /= ring.length;
+  cz /= ring.length;
+  const rp = ring.reduce((s, [x, z]) => s + Math.hypot(x - cx, z - cz), 0) / ring.length;
+  const N = o.sides ?? 12, R = o.r ?? 12.3, H = base + o.h, yP = base + (o.podium ?? 4.3);
+  const wall = hexToLinear(o.c ?? 0xdcd8cc), pod = hexToLinear(o.podiumC ?? 0xd3cfc3), cope = hexToLinear(0xe6e3da), groove = hexToLinear(0xa9a59b);
+  const a0 = o.turn ?? 0;
+  const gon = (r, n = N, off = 0) => Array.from({ length: n }, (_, k) => {
+    const a = a0 + off + (k / n) * Math.PI * 2;
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  });
+  const low = Math.min(...ring.map(([x, z]) => hf.sample(x, z))) - 0.3;
+  // the podium and its grooves
+  const PN = 24;
+  M.concrete.prism(gon(rp, PN, 0.13), low, yP, { c: pod, capC: scale(pod, 0.85) });
+  for (let y = base + 0.9; y < yP - 0.4; y += 0.85) M.concrete.prism(gon(rp + 0.03, PN, 0.13), y, y + 0.06, { c: groove, top: false });
+  M.concrete.prism(gon(rp + 0.12, PN, 0.13), yP - 0.05, yP + 0.25, { c: cope, bottom: true });
+  // the drum: faces, fine vertical joints, a line under the coping, the coping, and the dome
+  const yC = H - 0.95;
+  M.concrete.prism(gon(R), yP, yC, { c: wall, top: false });
+  const g = gon(R);
+  for (let k = 0; k < N; k++) {
+    const p = g[k], q = g[(k + 1) % N];
+    for (const t of [1 / 3, 2 / 3]) {
+      const x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t, nx = x - cx, nz = z - cz, l = Math.hypot(nx, nz);
+      const tx = (q[0] - p[0]) / Math.hypot(q[0] - p[0], q[1] - p[1]), tz = (q[1] - p[1]) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const o0 = [x - tx * 0.04, z - tz * 0.04], o1 = [x + tx * 0.04, z + tz * 0.04];
+      const out = (pt, d) => [pt[0] + (nx / l) * d, pt[1] + (nz / l) * d];
+      M.concrete.prism([o0, o1, out(o1, 0.02), out(o0, 0.02)], yP + 0.2, yC - 0.1, { c: scale(wall, 0.86), top: false });
+    }
+  }
+  M.concrete.prism(gon(R + 0.05), yC - 0.75, yC - 0.65, { c: scale(wall, 0.84), top: false });
+  M.concrete.prism(gon(R + 0.5), yC, H, { c: cope, capC: scale(cope, 0.9), bottom: true });
+  const top = gon(R + 0.1);
+  for (let k = 0; k < N; k++) {
+    const p = top[k], q = top[(k + 1) % N];
+    const P = [[p[0], H, p[1]], [q[0], H, q[1]], [cx, H + (o.dome ?? 1.6), cz]];
+    const nrm = cross(sub(P[1], P[0]), sub(P[2], P[0])), l = Math.hypot(...nrm);
+    M.concrete.poly(P, nrm[1] < 0 ? nrm.map((v) => -v / l) : nrm.map((v) => v / l), scale(cope, 0.93));
+  }
+  // the entrance block by the ladder, facing `door` (radians round from +x)
+  const ad = o.door ?? 0, dx = Math.cos(ad), dz = Math.sin(ad), tx = -dz, tz = dx;
+  const P2 = (s, r) => [cx + dx * r + tx * s, cz + dz * r + tz * s];
+  const box = (s0, s1, r0, r1) => [P2(s0, r0), P2(s1, r0), P2(s1, r1), P2(s0, r1)];
+  const yB = yP + 2.6;
+  M.concrete.prism(box(-2.2, 2.2, R - 0.6, R + 2.2), yP - 0.1, yB, { c: wall, capC: scale(wall, 0.9) });
+  M.concrete.prism(box(-2.35, 2.35, R - 0.6, R + 2.4), yB, yB + 0.35, { c: cope, bottom: true });
+  // the ladder and its cage, from the block's roof to the coping
+  const lad = hexToLinear(0xf0f0ee), ls = 1.1, lr = R + 0.25;
+  for (const s of [ls - 0.25, ls + 0.25]) M.metal.prism(box(s - 0.03, s + 0.03, lr, lr + 0.06), yB + 0.3, H + 1.1, { c: lad });
+  for (let y = yB + 0.6; y < H; y += 0.3) M.metal.prism(box(ls - 0.25, ls + 0.25, lr + 0.01, lr + 0.04), y, y + 0.03, { c: lad });
+  for (let y = yB + 2.4; y < H + 1; y += 0.9) {
+    for (const [s0, s1, r0, r1] of [[ls - 0.4, ls + 0.4, lr + 0.75, lr + 0.79], [ls - 0.4, ls - 0.36, lr, lr + 0.79], [ls + 0.36, ls + 0.4, lr, lr + 0.79]])
+      M.metal.prism(box(s0, s1, r0, r1), y, y + 0.05, { c: lad });
+  }
+  for (const s of [ls - 0.38, ls, ls + 0.38]) M.metal.prism(box(s - 0.02, s + 0.02, lr + 0.76, lr + 0.8), yB + 2.4, H + 1.05, { c: lad, top: false });
+  // a downpipe from the coping, a third of the way round
+  const ap = ad - 0.55, px = cx + Math.cos(ap) * (R + 0.12), pz = cz + Math.sin(ap) * (R + 0.12);
+  M.metal.cylinder(px, pz, 0.07, yP, yC, hexToLinear(0xc9cbca), { seg: 6 });
+}
+
+function ornaments(M, F, b, f, base, hf, parts = [], doors = []) {
   const stone = hexToLinear(f.c ?? 0x7f7465), trim = hexToLinear(f.t ?? 0xd2c9b4), slate = hexToLinear(f.slate ?? 0x5d686b);
   const lightsQuad = (ws, s0, s1, y0, y1, o, lights) => {
     M.tracery.poly([ws.P3(s0, o, y0), ws.P3(s1, o, y0), ws.P3(s1, o, y1), ws.P3(s0, o, y1)], ws.N, [1, 1, 1], [[0, 0], [lights, 0], [lights, 1], [0, 1]]);
@@ -805,6 +874,148 @@ function ornaments(M, F, b, f, base, hf) {
       M.plain.prism([P(-hu, -hv), P(hu, -hv), P(hu, hv), P(-hu, hv)], base + o.y0, base + o.y1, { c: stone, capC: scale(stone, 0.4) });
       M.concrete.prism([P(-hu - 0.15, -hv - 0.15), P(hu + 0.15, -hv - 0.15), P(hu + 0.15, hv + 0.15), P(-hu - 0.15, hv + 0.15)], base + o.y1 - 0.5, base + o.y1 - 0.25, { c: trim, bottom: true });
       M.concrete.prism([P(-hu + 0.12, -hv + 0.12), P(hu - 0.12, -hv + 0.12), P(hu - 0.12, hv - 0.12), P(-hu + 0.12, hv - 0.12)], base + o.y1, base + o.y1 + 0.35, { c: trim });
+    } else if (o.kind === 'tunnel') {
+      // the inside of a walk-through passage: white ceiling and lamps; a shop front; a soffit over the way in
+      const CEIL = hexToLinear(0xd4d1c8), LAMP = [3.2, 2.6, 1.7], PANEL = hexToLinear(0xa9a69e);
+      for (const p of f.passages || []) {
+        const [hw, h] = p, pts = [];
+        for (let k = 5; k + 1 < p.length; k += 2) pts.push([p[k], p[k + 1]]);
+        for (let k = 0; k < pts.length - 1; k++) {
+          const A = pts[k], B = pts[k + 1], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], n = [-d[1], d[0]];
+          const at = (s, x) => [A[0] + d[0] * s + n[0] * x, A[1] + d[1] * s + n[1] * x];
+          const steps = Math.max(1, Math.ceil(L / 2));
+          for (let j = 0; j < steps; j++) {
+            const s0 = (L * j) / steps, s1 = (L * (j + 1)) / steps, m = at((s0 + s1) / 2, 0);
+            const y = hf.sample(m[0], m[1]) + h - 0.05;
+            M.plain.poly([at(s0, -hw), at(s1, -hw), at(s1, hw), at(s0, hw)].map(([x, z]) => [x, y, z]), [0, -1, 0], CEIL);
+          }
+          // a lamp down the middle every 5 m, and an access panel now and then
+          for (let s = 2.5; s < L - 0.5; s += 5) {
+            const c = at(s, 0), y = hf.sample(c[0], c[1]) + h - 0.06;
+            M.plain.prism([at(s - 0.3, -0.3), at(s + 0.3, -0.3), at(s + 0.3, 0.3), at(s - 0.3, 0.3)], y - 0.05, y, { c: LAMP, top: false, bottom: true });
+            if (hw > 3) {
+              const q = (x0, x1, s0, s1) => [at(s0, x0), at(s1, x0), at(s1, x1), at(s0, x1)];
+              M.plain.poly(q(1.2, 2.3, s + 1, s + 1.9).map(([x, z]) => [x, y - 0.005, z]), [0, -1, 0], PANEL);
+            }
+          }
+          // wall lamps, warm, alternating sides
+          for (let s = 4, side = 1; s < L - 1; s += 7, side = -side) {
+            const c = at(s, side * (hw - 0.08)), y = hf.sample(c[0], c[1]) + 2.6;
+            M.plain.prism([at(s - 0.13, side * (hw - 0.16)), at(s + 0.13, side * (hw - 0.16)), at(s + 0.13, side * (hw - 0.01)), at(s - 0.13, side * (hw - 0.01))], y, y + 0.22, { c: [2.6, 1.7, 0.9], bottom: true });
+          }
+        }
+      }
+      if (o.centro) {
+        // the Centro doors: a glass shop front across the end of the way in, with its red sign above
+        const [x, z] = o.centro, y = hf.sample(x, z), W = 2.9;
+        M.curtain.prism([[x, z - W], [x + 0.08, z - W], [x + 0.08, z + W], [x, z + W]], y, y + 2.55, { top: false, lattice: true });
+        M.plain.prism([[x, z - W - 0.1], [x + 0.12, z - W - 0.1], [x + 0.12, z + W + 0.1], [x, z + W + 0.1]], y + 2.55, y + 3.3, { c: hexToLinear(0x8c1d2c), bottom: true });
+        M.plain.prism([[x + 0.12, z - 1.1], [x + 0.15, z - 1.1], [x + 0.15, z + 1.1], [x + 0.12, z + 1.1]], y + 2.78, y + 3.08, { c: [2.2, 2.2, 2.2], top: false });
+        for (const s of [-W, -W / 3, W / 3, W]) M.metal.prism([[x + 0.02, z + s - 0.05], [x + 0.11, z + s - 0.05], [x + 0.11, z + s + 0.05], [x + 0.02, z + s + 0.05]], y, y + 2.55, { c: hexToLinear(0x2a2c2e), top: false });
+      }
+      if (o.mouth) {
+        // the upper floors stand out over the way in on a white soffit; three concrete planters out front
+        const [x, z] = o.mouth, y = hf.sample(x + 2, z);
+        M.concrete.prism([[x + 1.2, z - 12], [x + 1.2, z + 7], [x - 0.3, z + 7], [x - 0.3, z - 12]], y + 3.4, y + 3.75, { c: hexToLinear(0xdedbd3), bottom: true });
+        for (const dz of [-3.2, 0, 3.2]) {
+          const px = x + 4.5, pz = z + dz, py = hf.sample(px, pz);
+          M.concrete.cylinder(px, pz, 0.55, py, py + 0.7, hexToLinear(0xb8b3a9), { seg: 12, cap: hexToLinear(0x4a3a2c) });
+          M.plain.cylinder(px, pz, 0.42, py + 0.7, py + 1.0, hexToLinear(0x4f7a32), { seg: 10, cap: hexToLinear(0xb8364a) });
+        }
+      }
+    } else if (o.kind === 'curtain') {
+      // a wall of glass over runs of the outline (vertex i to vertex j), standing just proud of the wall, full height,
+      // with mullions, a transom at each floor and a thin metal brow on top
+      const ring = toPts(b.o), n = ring.length, top = base + b.h - 0.3, MUL = hexToLinear(0xc9cdcf);
+      for (const [i0, i1] of o.edges) {
+        for (let k = i0; k !== i1; k = (k + 1) % n) {
+          const a = ring[k], c = ring[(k + 1) % n], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+          if (l < 0.3) continue;
+          const t = [(c[0] - a[0]) / l, (c[1] - a[1]) / l], mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+          let nn = [t[1], -t[0]];
+          if (pointInFlatRing(mid[0] + nn[0] * 0.5, mid[1] + nn[1] * 0.5, b.o)) nn = [-nn[0], -nn[1]];
+          const ws2 = wallSpace({ p: mid, t, n: nn }), hw = l / 2 + 0.06, y0 = Math.min(hf.sample(a[0], a[1]), hf.sample(c[0], c[1])) - 0.2;
+          pane(M, ws2, -hw, hw, y0 + 0.2, top, 0.12, o.tint ?? [0.6, 0.8, 0.82]);
+          for (let s = -hw; s <= hw + 0.01; s += l / Math.max(1, Math.round(l / 1.6))) M.metal.prism(ws2.box(s - 0.05, s + 0.05, 0.1, 0.26), y0, top, { c: MUL, top: false });
+          for (let y = base + o.floor; y < top - 0.5; y += o.floor) M.metal.prism(ws2.box(-hw, hw, 0.1, 0.3), y, y + 0.12, { c: MUL, bottom: true });
+          M.metal.prism(ws2.box(-hw - 0.1, hw + 0.1, -0.2, o.brow ?? 1.2), top, top + 0.45, { c: MUL, bottom: true });
+        }
+      }
+    } else if (o.kind === 'reactor') {
+      reactor(M, b, o, base, hf);
+    } else if (o.kind === 'pavilion') {
+      // an entrance pavilion of dressed stone standing out from the wall and up past it: pilasters, two tiers of glass
+      // with carved panels between them, an entablature and a plain attic over it (the ITB's front doors)
+      const hw = o.w / 2, d = o.d ?? 0.7, H = base + o.h, pc = hexToLinear(o.c ?? f.c), dark = scale(pc, 0.86);
+      const yE = base + (o.ent ?? o.h - 3.4); // the entablature over the pilasters
+      M.concrete.prism(ws.box(-hw, hw, -0.4, d), base - 0.4, H, { c: pc, capC: scale(pc, 0.9) });
+      M.concrete.prism(ws.box(-hw - 0.15, hw + 0.15, -0.4, d + 0.15), H, H + 0.3, { c: trim, bottom: true });
+      const n = o.pilasters ?? 4, pw = o.pw ?? 1.25, inner = o.inner ?? 0.24;
+      const at = n === 4 ? [-hw + pw / 2, -o.w * inner, o.w * inner, hw - pw / 2] : Array.from({ length: n }, (_, k) => -hw + pw / 2 + (k * (o.w - pw)) / (n - 1));
+      for (const s of at) M.concrete.prism(ws.box(s - pw / 2, s + pw / 2, d, d + 0.35), base - 0.2, yE, { c: dark, top: false });
+      M.concrete.prism(ws.box(-hw - 0.1, hw + 0.1, d, d + 0.5), yE, yE + 0.55, { c: trim, bottom: true });
+      // glass between the pilasters, carved stone panels between the tiers
+      const tint = o.tint ?? [0.72, 0.96, 1.02];
+      for (let k = 0; k + 1 < at.length; k++) {
+        const s0 = at[k] + pw / 2 + 0.3, s1 = at[k + 1] - pw / 2 - 0.3;
+        if (s1 - s0 < 0.8) continue;
+        pane(M, ws, s0, s1, base + 0.05, base + 3.3, d + 0.02, tint);
+        carveQuad(ws, s0 - 0.15, s1 + 0.15, base + 3.6, base + 4.7, d + 0.02);
+        pane(M, ws, s0, s1, base + 4.95, base + 8.1, d + 0.02, tint);
+      }
+    } else if (o.kind === 'strips') {
+      // at both ends of every long wall, a column of windows over grey panels set into the brick (the West Quad)
+      // a building of several parts (a podium with towers on it): each wall of each part, up to that part's own roof,
+      // and from the roof of any lower part in front of it
+      const panel = hexToLinear(o.panel ?? 0x8e9391);
+      const P = parts.length ? parts : [b];
+      for (const q of P) {
+      const ring = toPts(q.o), top = base + q.h - (o.top ?? 0.7);
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k], c = ring[(k + 1) % ring.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (l < o.min) continue;
+        const t = [(c[0] - a[0]) / l, (c[1] - a[1]) / l], mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+        let nn = [t[1], -t[0]];
+        if (pointInFlatRing(mid[0] + nn[0] * 0.5, mid[1] + nn[1] * 0.5, q.o)) nn = [-nn[0], -nn[1]];
+        const ox = mid[0] + nn[0] * 0.6, oz = mid[1] + nn[1] * 0.6;
+        const front = Math.max(0, ...P.filter((r) => r !== q && pointInFlatRing(ox, oz, r.o)).map((r) => r.h));
+        if (front > q.h - 3) continue;
+        const from0 = Math.max(o.from ?? 0.4, front + 0.4);
+        const ws2 = wallSpace({ p: mid, t, n: nn }), hw = o.w / 2;
+        // at both ends of the wall, or (every) evenly along it
+        const room = l / 2 - (o.inset ?? 0.9) - hw;
+        const at = o.every
+          ? ((n) => Array.from({ length: n }, (_, k) => (n === 1 ? 0 : -room + (2 * room * k) / (n - 1))))(room > 0 ? Math.max(1, Math.round((2 * room) / o.every) + 1) : 1)
+          : (l < o.min * 1.8 ? [o.side ?? 1] : [-1, 1]).map((sg) => sg * room);
+        // where along this wall the doors and archways are (a bay over one starts above it)
+        const gaps = [];
+        for (const d of doors) {
+          const rx = d[0] - mid[0], rz = d[1] - mid[1];
+          if (Math.abs(rx * nn[0] + rz * nn[1]) < 2) gaps.push([rx * t[0] + rz * t[1], 1.2, 4.4]);
+        }
+        for (const P of (f.passages || b.ps || []).filter((p) => p[3] || p[4])) {
+          for (let j = 5; j + 3 < P.length; j += 2) {
+            const p0 = [P[j], P[j + 1]], p1 = [P[j + 2], P[j + 3]], ex = p1[0] - p0[0], ez = p1[1] - p0[1];
+            const den = (c[0] - a[0]) * ez - (c[1] - a[1]) * ex;
+            if (Math.abs(den) < 1e-9) continue;
+            const qx = p0[0] - a[0], qz = p0[1] - a[1], u = (qx * ez - qz * ex) / den, v = (qx * (c[1] - a[1]) - qz * (c[0] - a[0])) / den;
+            if (u > -0.05 && u < 1.05 && v > -0.3 && v < 1.3) gaps.push([u * l - l / 2, P[0] + 0.3, P[1] + 1.0]);
+          }
+        }
+        for (const s of at) {
+          const from = gaps.reduce((m, [g, w, h]) => (Math.abs(g - s) < hw + w ? Math.max(m, h) : m), from0);
+          M.concrete.prism(ws2.box(s - hw, s + hw, 0, 0.06), base + from, top, { c: panel });
+          // with fins: precast fins standing out the full height, splitting the bay into narrow windows (the 1960s towers)
+          const nf = o.fins ?? 1, fw = (2 * hw) / nf;
+          if (o.fins) for (let i = 0; i <= nf; i++) {
+            const x = s - hw + i * fw, e = i === 0 || i === nf ? 0.16 : 0.08;
+            M.concrete.prism(ws2.box(x - e, x + e, 0.06, o.finD ?? 0.4), base + from, top + 0.15, { c: hexToLinear(o.finC ?? o.panel), bottom: true });
+          }
+          for (let y = base + o.floor * 0.3 + Math.ceil(Math.max(0, from - 0.5) / o.floor) * o.floor; y + 1.4 < top; y += o.floor)
+            for (let i = 0; i < nf; i++) pane(M, ws2, s - hw + i * fw + (o.fins ? 0.12 : 0.18), s - hw + (i + 1) * fw - (o.fins ? 0.12 : 0.18), y, y + (o.win ?? 1.45), 0.075, o.glass ?? [0.62, 0.68, 0.72]);
+        }
+      }
+      }
     }
   }
 }
@@ -988,7 +1199,7 @@ export function buildLandmarks(world) {
     if (!F) continue;
     healthSciences(M, F, b, f, info.base, solids, groundUnder);
     if (b.blocks) blockDetails(M, F, b, f, info.base, hf, solids, groundUnder);
-    if (f.ornaments) ornaments(M, F, b, f, info.base, hf);
+    if (f.ornaments) ornaments(M, F, b, f, info.base, hf, B.filter((q) => q.p === info.index && !q.hp), (world.data?.entrances || []).filter((e) => e[5] === info.index));
   }
 
   const dom = typeof document !== 'undefined'; // the textures are drawn on canvases (not in the Node tests)

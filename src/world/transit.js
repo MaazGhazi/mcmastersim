@@ -256,6 +256,9 @@ const BAYS = [
   { platform: 5, spec: GO, sign: '17  WATERLOO', queue: 16, seed: 1717 },
   { platform: 1, spec: HSR, sign: '51  UNIVERSITY', queue: 11, seed: 5151 },
   { platform: 2, spec: HSR, sign: '10  B-LINE  EASTGATE', queue: 14, seed: 1010 },
+  // on Sterling Street by Divinity College: two HSR buses nose to tail at the stop, a line for the front one
+  { near: [-63.2, 197.8], spec: HSR, sign: '51  UNIVERSITY', queue: 9, seed: 5152 },
+  { near: [-63.2, 197.8], slot: 1, spec: HSR, sign: '5  DELAWARE', queue: 0, seed: 5050 },
 ];
 
 const addBox = (world, x, z, tx, tz, hw, hl, y0, y1) => {
@@ -270,8 +273,10 @@ const addBox = (world, x, z, tx, tz, hw, hl, y0, y1) => {
 /** One bay: the bus stopped with its front door at the platform, and the line for it along the kerb. */
 function placeBay(bay, data, hf, world, taken) {
   const { spec } = bay, { L, H } = spec;
-  const stop = data.props.busStop.find((s) => new RegExp(`Bus Terminal Platform ${bay.platform}$`).test(s[2] || ''));
-  if (!stop) return null;
+  const stop = bay.near
+    ? data.props.busStop.reduce((a, s) => (!a || Math.hypot(s[0] - bay.near[0], s[1] - bay.near[1]) < Math.hypot(a[0] - bay.near[0], a[1] - bay.near[1]) ? s : a), null)
+    : data.props.busStop.find((s) => new RegExp(`Bus Terminal Platform ${bay.platform}$`).test(s[2] || ''));
+  if (!stop || (bay.near && Math.hypot(stop[0] - bay.near[0], stop[1] - bay.near[1]) > 3)) return null;
   const [sx, sz] = stop;
   let best = null;
   for (const r of data.roads) {
@@ -284,12 +289,16 @@ function placeBay(bay, data, hf, world, taken) {
   if (!best || best.d > 15) return null;
   const { r, i } = best;
   const ax = r.p[i], az = r.p[i + 1], dx = r.p[i + 2] - ax, dz = r.p[i + 3] - az, len = Math.hypot(dx, dz) || 1;
-  const tx = dx / len, tz = dz / len;
+  let tx = dx / len, tz = dz / len;
   const t = Math.max(0, Math.min(1, ((sx - ax) * dx + (sz - az) * dz) / (len * len)));
   let nx = -tz, nz = tx;
   if ((sx - ax) * nx + (sz - az) * nz < 0) (nx = -nx), (nz = -nz);
+  // at a street stop, the bus drives on the right, so the kerb is on its right-hand side
+  if (bay.near && nx * -tz + nz * tx < 0) (tx = -tx), (tz = -tz);
   const side = Math.min(1.1, r.w / 2 - WID / 2 + 0.2);
-  const cx = ax + dx * t - tx * (L / 2 - 1.3) + nx * side, cz = az + dz * t - tz * (L / 2 - 1.3) + nz * side;
+  // a second bus at the same stop (slot 1) waits right behind the first
+  const back0 = L / 2 - 1.3 + (bay.slot ?? 0) * (L + 1.6);
+  const cx = ax + dx * t - tx * back0 + nx * side, cz = az + dz * t - tz * back0 + nz * side;
   // two bays on one lane can't share the kerb: skip a bus that would sit on another
   if (taken.some((b) => Math.hypot(b.x - cx, b.z - cz) < (L + b.L) / 2 + 0.5)) return null;
   taken.push({ x: cx, z: cz, L });
@@ -349,23 +358,28 @@ export function buildTransit(data, hf, world) {
   }
   if (!bays.length) return { group };
   const people = bays.flatMap((b) => b.people);
-  const cx = bays.reduce((a, b) => a + b.x, 0) / bays.length, cz = bays.reduce((a, b) => a + b.z, 0) / bays.length;
-  let acc = 0, near = true;
+  let acc = 0;
+  for (const b of bays) b.near = true;
   return {
     group,
     bus: bays[0].bus,
     people,
     /** Only animate (and draw) the lines when you're near enough to see them. */
     update(dt, focus) {
-      const n = Math.hypot(focus.x - cx, focus.z - cz) < 170;
-      if (n !== near) {
-        near = n;
-        for (const b of bays) for (const c of b.people) c.root.visible = n;
+      // each stop's line only shows (and moves) when you're near enough to see it
+      let any = false;
+      for (const b of bays) {
+        const n = Math.hypot(focus.x - b.x, focus.z - b.z) < 170;
+        if (n !== b.near) {
+          b.near = n;
+          for (const c of b.people) c.root.visible = n;
+        }
+        any ||= n;
       }
-      if (!near) return;
+      if (!any) return;
       acc += dt;
       if (acc < 1 / 30) return; // idling people don't need 60 updates a second
-      for (const c of people) c.animate(acc, c.state);
+      for (const b of bays) if (b.near) for (const c of b.people) c.animate(acc, c.state);
       acc = 0;
     },
   };

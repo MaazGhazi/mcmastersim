@@ -346,6 +346,8 @@ function addBlocks(B, i, f, entrances) {
     B.push({
       ...b, o, ho: undefined, ps: undefined, mh: 0, wt: k.h, h: k.h, lv: k.lv ?? Math.max(1, Math.round(k.h / 4.2)), p: i, upper: 1, hp: undefined, n: undefined, code: undefined,
       fac: k.fac, blk: k.id,
+      // a block can carry its own pitched roof (Matthews Hall's wings)
+      ...(k.roof ? { r: k.roof.r, rc: k.roof.c ?? b.rc, wt: k.h - k.roof.h } : { r: 0 }),
     });
   }
   if (!blocks.length) return;
@@ -787,7 +789,7 @@ function addBuilding(w, b, base, seed, ctx) {
           const { n: nb, margin } = bayGrid(len, bay[0]);
           const top = zones[Math.min(zones.length - 1, zi + (z.piers.span || 1) - 1)];
           const y0 = z.first ? yBot : zmap(z.y0), y1 = top.last ? yTop + parapet - 0.02 : zmap(top.y1);
-          const pw = z.piers.w ?? 0.55, pd = z.piers.d ?? 0.18;
+          const pw = z.piers.w ?? 0.55, pd = z.piers.d ?? 0.18, pc = z.piers.c != null ? hexToLinear(z.piers.c) : reliefCol;
           const tx = dx / len, tz = dz / len;
           for (let k = 0; k <= nb; k++) {
             const u = margin + k * bay[0];
@@ -796,7 +798,7 @@ function addBuilding(w, b, base, seed, ctx) {
             if (gaps.some(([g0, g1]) => t > g0 - 0.4 / len && t < g1 + 0.4 / len)) continue;
             const P = lerp2(a, c, t);
             const L0 = [P[0] - (tx * pw) / 2, P[1] - (tz * pw) / 2], R0 = [P[0] + (tx * pw) / 2, P[1] + (tz * pw) / 2];
-            prism(w, [L0, R0, [R0[0] + nrm[0] * pd, R0[1] + nrm[1] * pd], [L0[0] + nrm[0] * pd, L0[1] + nrm[1] * pd]], y0, y1, reliefCol, trimInfo);
+            prism(w, [L0, R0, [R0[0] + nrm[0] * pd, R0[1] + nrm[1] * pd], [L0[0] + nrm[0] * pd, L0[1] + nrm[1] * pd]], y0, y1, pc, trimInfo);
           }
         });
       }
@@ -821,7 +823,10 @@ function addBuilding(w, b, base, seed, ctx) {
   }
 
   // ---------------------------------------------------------------- tunnel lining for archways
-  if (grounded && ctx.passages) for (const P of ctx.passages) passageLining(w, outer, P, ctx.hf, scale3(wallCol, gothic ? 0.86 : 0.9), trimInfo);
+  if (grounded && ctx.passages) {
+    const pc = ctx.facade?.passageWall != null ? hexToLinear(ctx.facade.passageWall) : scale3(wallCol, gothic ? 0.86 : 0.9);
+    for (const P of ctx.passages) passageLining(w, outer, P, ctx.hf, pc, trimInfo, ctx.passages.filter((Q) => Q !== P));
+  }
 
   // ---------------------------------------------------------------- roofs
   const roofInfo = [b.ws === 9 ? -3 : flatTop ? -1 : -2, seed, 0, -1000];
@@ -995,7 +1000,32 @@ function arch(w, a, c, nrm, len, o, col, gothic, inf) {
 }
 
 /** Side walls and vault of an archway, clipped to the footprint ring; a back wall where the passage ends indoors. */
-function passageLining(w, ring, P, hf, col, inf) {
+/** Parameter intervals of a→b inside any of the other passages (where two passages meet, neither walls the other off). */
+function insideOthers(a, b, others) {
+  const out = [];
+  for (const Q of others) {
+    for (let k = 0; k < Q.run.length - 1; k++) {
+      const p = Q.run[k], q = Q.run[k + 1], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz);
+      if (L < 0.05) continue;
+      const d = [dx / L, dz / L], n = [-d[1], d[0]], hw = Q.hw - 0.02;
+      // clip a→b to the corridor's rectangle (Cyrus–Beck on its four sides)
+      let t0 = 0, t1 = 1;
+      const rel = (P2) => [P2[0] - p[0], P2[1] - p[1]];
+      const A = rel(a), D = [b[0] - a[0], b[1] - a[1]];
+      for (const [ax, lo, hi] of [[d, 0, L], [n, -hw, hw]]) {
+        const s0 = A[0] * ax[0] + A[1] * ax[1], ds = D[0] * ax[0] + D[1] * ax[1];
+        if (Math.abs(ds) < 1e-9) { if (s0 < lo || s0 > hi) t1 = -1; continue; }
+        let ta = (lo - s0) / ds, tb = (hi - s0) / ds;
+        if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta), t1 = Math.min(t1, tb);
+      }
+      if (t1 > t0 + 1e-4) out.push([t0, t1]);
+    }
+  }
+  return out;
+}
+
+function passageLining(w, ring, P, hf, col, inf, others = []) {
   const run = P.run;
   for (let k = 0; k < run.length - 1; k++) {
     const A = run[k], B = run[k + 1];
@@ -1017,7 +1047,15 @@ function passageLining(w, ring, P, hf, col, inf) {
       const ncs = [cy / cl, -cx / cl];
       const nn = [nL[0] * ncs[0], ncs[1], nL[1] * ncs[0]];
       const Y = (p, l) => floorAt(p, l.x) + l.y;
-      face(w, [[pa[0], Y(pa, l0), pa[1]], [pb[0], Y(pb, l0), pb[1]], [qb[0], Y(qb, l1), qb[1]], [qa[0], Y(qa, l1), qa[1]]], nn, col, inf);
+      // a side wall is left open where another passage joins this one
+      let spans = [[0, 1]];
+      if (l0.x === l1.x && others.length) {
+        for (const [c0, c1] of insideOthers(pa, pb, others)) spans = spans.flatMap(([s0, s1]) => [[s0, Math.min(s1, c0)], [Math.max(s0, c1), s1]].filter(([x, y]) => y - x > 1e-3));
+      }
+      for (const [s0, s1] of spans) {
+        const A0 = lerp2(pa, pb, s0), A1 = lerp2(pa, pb, s1), B0 = lerp2(qa, qb, s0), B1 = lerp2(qa, qb, s1);
+        face(w, [[A0[0], Y(A0, l0), A0[1]], [A1[0], Y(A1, l0), A1[1]], [B1[0], Y(B1, l1), B1[1]], [B0[0], Y(B0, l1), B0[1]]], nn, col, inf);
+      }
     }
     // paved floor across the passage (the ground under a building is painted dark)
     const f0 = lines[0], f1 = lines[lines.length - 1];
@@ -1454,6 +1492,13 @@ export function buildBuildings(world, hf) {
         b.wt = Math.min(b.wt, b.h - f.roof.h);
         if (f.roof.c != null) b.rc = f.roof.c;
       }
+      // a building drawn entirely by hand in src/world/landmarks.js (the reactor): hide the map's shape, keep its walls solid
+      if (f?.hide && b.p == null) {
+        b.hp = 1;
+        for (let j = 0; j < n0; j++) if (B[j].p === i) B[j].hp = 1;
+      }
+      // walk-through passages the map doesn't have (or has wrong): [half width, clear height, arch, open0, open1, x, z, …]
+      if (f?.passages && b.p == null) b.ps = f.passages;
       if (!f || b.p != null || (b.hp && !f.blocks) || (!f.h && !f.terrace && !f.lattice && !f.annexes && !f.blocks)) continue;
       const H = f.h ?? b.h;
       b.wt = b.h = H;
@@ -1566,7 +1611,7 @@ export function buildBuildings(world, hf) {
       let bb = b, facade = null;
       if (f) {
         bb = { ...b, c: f.c ?? b.c, ws: b.ws ? (f.w ?? b.ws) : b.ws, ws0: b.ws };
-        facade = { mat: Math.max(0, MATERIALS.indexOf(f.m || 'auto')), trim: f.t ?? null, ivy: f.ivy || 0, zones: f.zones || null, penthouse: f.penthouse ?? null, relief: f.relief, parapet: f.parapet };
+        facade = { mat: Math.max(0, MATERIALS.indexOf(f.m || 'auto')), trim: f.t ?? null, ivy: f.ivy || 0, zones: f.zones || null, penthouse: f.penthouse ?? null, relief: f.relief, parapet: f.parapet, passageWall: f.passageWall };
       }
       // a block of a building made of blocks: which neighbours (as tall or taller) its roof runs into
       const taller = b.blk ? B.filter((s) => s !== b && s.p === b.p && s.blk && s.h >= b.h) : [];
@@ -1640,7 +1685,11 @@ export function buildBuildings(world, hf) {
           for (const s of [-1, 1]) {
             const a = [A[0] + nL[0] * P.hw * s, A[1] + nL[1] * P.hw * s], c = [Bp[0] + nL[0] * P.hw * s, Bp[1] + nL[1] * P.hw * s];
             const span = clipSegToRing(a, c, ring);
-            if (span) addCollider(...lerp2(a, c, span[0]), ...lerp2(a, c, span[1]), y0, y1, ii);
+            if (!span) continue;
+            // left open where another passage joins this one
+            let spans = [span];
+            for (const [c0, c1] of insideOthers(a, c, ps.filter((Q) => Q !== P))) spans = spans.flatMap(([s0, s1]) => [[s0, Math.min(s1, c0)], [Math.max(s0, c1), s1]].filter(([x, y]) => y - x > 1e-3));
+            for (const [s0, s1] of spans) addCollider(...lerp2(a, c, s0), ...lerp2(a, c, s1), y0, y1, ii);
           }
           for (const [end, E] of [[k === 0 && !P.open[0], A], [k === run.length - 2 && !P.open[1], Bp]]) {
             if (end) addCollider(E[0] - nL[0] * P.hw, E[1] - nL[1] * P.hw, E[0] + nL[0] * P.hw, E[1] + nL[1] * P.hw, y0, y1, ii);
