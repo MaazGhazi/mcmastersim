@@ -1499,6 +1499,8 @@ export function buildBuildings(world, hf) {
       }
       // walk-through passages the map doesn't have (or has wrong): [half width, clear height, arch, open0, open1, x, z, …]
       if (f?.passages && b.p == null) b.ps = f.passages;
+      // parts the map has too tall (lidar catching the roof plant): cap them
+      if (f?.partMax && b.p == null) for (let j = 0; j < n0; j++) if (B[j].p === i && B[j].h > f.partMax) B[j].h = B[j].wt = f.partMax;
       if (!f || b.p != null || (b.hp && !f.blocks) || (!f.h && !f.terrace && !f.lattice && !f.annexes && !f.blocks)) continue;
       const H = f.h ?? b.h;
       b.wt = b.h = H;

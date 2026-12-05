@@ -273,8 +273,19 @@ export const FACADES = {
     bays: [{ block: 'spine', face: 'e', at: 31, w: 9.5 }, { block: 'centre2', face: 'e', at: -6, w: 9 }],
     inscriptions: [{ block: 'drum', face: 'e', text: 'ENGINEERING', y: 6.3, h: 0.62, w: 10, shield: { y: 8.4, h: 1.75, w: 1.45 } }],
   },
-  // modern: glass with white and grey panels over a stone base
-  'L.R. Wilson Hall': { c: 0xd6d6d2, m: 'glass', w: 12, t: 0xe6e4de },
+  // L.R. Wilson Hall (CS&P, 2016), from photos: a ground floor of buff limestone with tall windows, then a thick dark
+  // band the floors above cantilever out on, three floors of white panels alternating with tall strips of glass, and
+  // a dark charcoal plant box set back on the roof
+  'L.R. Wilson Hall': {
+    c: 0xe2e2de, m: 'precast', w: 10, t: 0xe9e8e3, relief: false,
+    zones: [
+      { h: 5.2, w: 15, m: 'ashlar', c: 0xd2c8b1 },
+      { h: 1.3, w: 0, m: 'metal', c: 0x35383b, band: { d: 1.0, h: 1.3, c: 0x35383b } },
+      { h: 'fill', w: 6, m: 'glass', c: 0x71899a, piers: { w: 1.7, d: 0.22, span: 1, c: 0xeeede9 } },
+    ],
+    partMax: 19.5,
+    penthouse: { h: 4.6, inset: 7, c: 0x3a3d40 },
+  },
   'Engineering Technology Building': { c: 0x6e979c, m: 'glass', w: 3, t: 0xc9d0cf },
   // Alumni House: a red brick Tudor house under steep gables; Media Production Services: a low grey service shed
   'Alumni House': { c: 0x8a4b38, m: 'brick', w: 4, t: 0xcfc4ac, ivy: 1, h: 10, lv: 2, roof: { r: 1, h: 4.5, c: 0x5d6268 } },
