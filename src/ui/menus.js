@@ -29,6 +29,7 @@ export class Menus {
           item('Resume', () => g.closePanels(), true),
           item('Campus map', () => g.openMap()),
           item('Passport', () => g.openPassport()),
+          item('Missions', () => g.openMissions()),
           item('Student card', () => g.openCard()),
           item('Settings', () => g.openSettings()),
           item('Back to title', () => g.toTitle()),

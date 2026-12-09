@@ -14,6 +14,7 @@ import { HUD } from '../ui/hud.js';
 import { MapRenderer } from '../ui/mapRender.js';
 import { MapView } from '../ui/mapView.js';
 import { Menus } from '../ui/menus.js';
+import { MissionsView } from '../ui/missions.js';
 import { PassportView } from '../ui/passport.js';
 import { TitleScreen } from '../ui/title.js';
 import { TouchControls } from '../ui/touch.js';
@@ -24,6 +25,7 @@ import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
 import { loadWorldData, World } from '../world/World.js';
 import { Input } from './input.js';
+import { Missions } from './missions.js';
 import { Multiplayer } from './multiplayer.js';
 import { loadSave, writeSave } from './save.js';
 
@@ -115,6 +117,8 @@ export class Game {
     this.ui.appendChild(this.title.el); // keep the title on top
     this.ui.appendChild(this.fade);
     this.setupPassport();
+    this.missions = new Missions(this);
+    this.missionsView = new MissionsView(this.ui, this);
     this.applySettings();
     this.hud.setPassport(this.stampCount(), this.passport.items.length);
 
@@ -215,49 +219,79 @@ export class Game {
   }
 
   // ------------------------------------------------------------------------------------------------ passport
-  setupPassport() {
+  /**
+   * A target spec (see data/passport.js) → { at(p): nearest point of it, test(p): are you there }, or null if it isn't on the map.
+   */
+  resolveTarget(t) {
     const w = this.world, d = w.data;
-    const M_LAT = 111132.92 - 559.82 * Math.cos(2 * d.origin.lat * (Math.PI / 180));
-    const M_LON = 111412.84 * Math.cos(d.origin.lat * (Math.PI / 180));
-    const proj = (lat, lon) => [(lon - d.origin.lon) * M_LON, -(lat - d.origin.lat) * M_LAT];
+    const near = (pts) => (p) => {
+      if (!p || pts.length === 1) return pts[0];
+      let best = pts[0], bd = Infinity;
+      for (const q of pts) {
+        const dd = Math.hypot(q.x - p.x, q.z - p.z);
+        if (dd < bd) (bd = dd), (best = q);
+      }
+      return best;
+    };
+    if (t.building) {
+      const b = w.named.find((x) => x.name === t.building);
+      if (!b) return null;
+      return { at: () => ({ x: b.cx, z: b.cz }), test: (p) => w.buildingAt(p.x, p.z, 7) === b };
+    }
+    if (t.poi) {
+      const ps = d.pois.filter((x) => x.n === t.poi);
+      if (!ps.length) return null;
+      return { at: near(ps), points: ps, test: (p) => ps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (t.r || 15)) };
+    }
+    if (t.art) {
+      const a = w.props.art.find((x) => x.name === t.art);
+      if (!a) return null;
+      return { at: () => a, test: (p) => Math.hypot(a.x - p.x, a.z - p.z) < (t.r || 12) };
+    }
+    if (t.place) {
+      const pl = w.places.find((x) => x.n.startsWith(t.place));
+      if (!pl) return null;
+      const [cx, cz] = flatCentroid(pl.o);
+      return { at: () => ({ x: cx, z: cz }), test: (p) => pointInFlatRing(p.x, p.z, pl.o) };
+    }
+    if (t.near) {
+      const M_LAT = 111132.92 - 559.82 * Math.cos(2 * d.origin.lat * (Math.PI / 180));
+      const M_LON = 111412.84 * Math.cos(d.origin.lat * (Math.PI / 180));
+      const x = (t.near[1] - d.origin.lon) * M_LON, z = -(t.near[0] - d.origin.lat) * M_LAT;
+      return { at: () => ({ x, z }), test: (p) => Math.hypot(x - p.x, z - p.z) < t.r };
+    }
+    if (t.swim) return { at: () => null, test: () => this.player.mode === 'swim' };
+    if (t.share) return w.props.shares.length ? { at: near(w.props.shares), test: () => this.player.mode === 'bike' } : null;
+    if (t.bench) return w.props.benches.length ? { at: near(w.props.benches), test: () => this.player.mode === 'sit' } : null;
+    return null;
+  }
+
+  /** A walkable spot near (x, z), out of any building, nudged toward `toward` if given. */
+  walkableNear(x, z, toward) {
+    const pos = new THREE.Vector3(x, 0, z);
+    const b = this.world.buildingAt(x, z, 1);
+    if (b) return this.nearestWalkable(b, 3, 60);
+    if (toward) {
+      const d = Math.hypot(toward.x - x, toward.z - z) || 1;
+      pos.x += ((toward.x - x) / d) * 2;
+      pos.z += ((toward.z - z) / d) * 2;
+    }
+    return { x: pos.x, z: pos.z };
+  }
+
+  // ------------------------------------------------------------------------------------------------ passport
+  setupPassport() {
     const items = [];
     for (const it of PASSPORT) {
-      const t = it.target, out = { ...it, pos: null, test: null };
-      if (t.building) {
-        const b = w.named.find((x) => x.name === t.building);
-        if (!b) continue;
-        out.pos = { x: b.cx, z: b.cz };
-        out.test = (p) => w.buildingAt(p.x, p.z, 7) === b;
-      } else if (t.poi) {
-        const ps = d.pois.filter((x) => x.n === t.poi);
-        if (!ps.length) continue;
-        out.pos = { x: ps[0].x, z: ps[0].z };
-        out.points = ps;
-        out.test = (p) => ps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (t.r || 15));
-      } else if (t.art) {
-        const a = w.props.art.find((x) => x.name === t.art);
-        if (!a) continue;
-        out.pos = { x: a.x, z: a.z };
-        out.test = (p) => Math.hypot(a.x - p.x, a.z - p.z) < (t.r || 12);
-      } else if (t.place) {
-        const pl = w.places.find((x) => x.n.startsWith(t.place));
-        if (!pl) continue;
-        const [cx, cz] = flatCentroid(pl.o);
-        out.pos = { x: cx, z: cz };
-        out.test = (p) => pointInFlatRing(p.x, p.z, pl.o);
-      } else if (t.near) {
-        const [x, z] = proj(t.near[0], t.near[1]);
-        out.pos = { x, z };
-        out.test = (p) => Math.hypot(x - p.x, z - p.z) < t.r;
-      } else if (t.swim) {
-        out.test = () => this.player.mode === 'swim';
-      }
-      items.push(out);
+      const r = this.resolveTarget(it.target);
+      if (!r) continue;
+      const pos = r.at();
+      items.push({ ...it, pos: pos ? { x: pos.x, z: pos.z } : null, points: r.points, test: r.test });
     }
     // the famous alumni wandering campus: meet them to stamp them in (no map marker: finding them is the game)
     for (const a of ALUMNI) {
       if (!this.alumni.people.some((q) => q.id === a.id)) continue;
-      items.push({ id: a.id, kind: 'alum', title: `You met ${a.name}`, name: a.name, note: a.note, home: a.home, code: a.code, description: a.description, pos: null, test: (p) => this.alumni.near(a.id, p) });
+      items.push({ id: a.id, kind: 'alum', creator: !!a.creator, title: `You met ${a.name}`, name: a.name, note: a.note, home: a.home, code: a.code, description: a.description, pos: null, test: (p) => this.alumni.near(a.id, p) });
     }
     this.passport = { items, stamps: this.save.stamps };
     for (const a of this.alumni.people) this.alumni.setMet(a.id, !!this.passport.stamps[a.id]);
@@ -281,7 +315,7 @@ export class Game {
         writeSave(this.save);
         const n = this.stampCount();
         this.hud.stampMoment(it, n, this.passport.items.length);
-        if (it.kind === 'alum') this.alumni.setMet(it.id, true);
+        if (it.kind === 'alum') this.alumni.setMet(it.id, true), this.missions?.event('meet');
         this.hud.setPassport(n, this.passport.items.length);
         break;
       }
@@ -319,6 +353,7 @@ export class Game {
   }
 
   async teleport(x, z, heading) {
+    this.missions?.onTeleport();
     this.fade.style.opacity = '1';
     await new Promise((r) => setTimeout(r, 260));
     this.player.place(x, z, heading ?? this.player.heading);
@@ -397,6 +432,14 @@ export class Game {
     this.passportView.show();
   }
 
+  openMissions() {
+    if (this.state === 'title') return;
+    this.closePanels(true);
+    this.state = 'missions';
+    this.input.enabled = false;
+    this.missionsView.show();
+  }
+
   openSettings() {
     const from = this.state;
     this.closePanels(true);
@@ -449,6 +492,7 @@ export class Game {
   closePanels(silent = false) {
     this.mapView?.hide();
     this.passportView?.hide();
+    this.missionsView?.hide();
     this.menus?.hidePause();
     this.menus?.hideSettings();
     this.hideInfo();
@@ -597,6 +641,8 @@ export class Game {
       if (inp.hit('KeyM')) this.openMap();
       else if (inp.hit('KeyJ')) this.openPassport();
       else if (inp.hit('KeyC')) this.openCard();
+      else if (inp.hit('KeyQ')) this.openMissions();
+      if (inp.hit('KeyR')) this.missions.retry();
       if (inp.hit('KeyB')) {
         this.player.toggleBike();
       }
@@ -604,7 +650,10 @@ export class Game {
       if (inp.hit('Enter') || inp.hit('Slash')) {
         inp.down.clear();
         if (document.pointerLockElement) document.exitPointerLock();
-        this.hud.openChat((t) => this.others.say(t));
+        this.hud.openChat((t) => {
+          this.others.say(t);
+          if (this.others.positions().length) this.missions.event('meet');
+        });
       }
       if (inp.hit('KeyG')) this.others.toggleTag();
       if (inp.hit('KeyV')) {
@@ -615,13 +664,14 @@ export class Game {
         this.keysHidden = !this.keysHidden;
         this.hud.setKeysVisible(!this.keysHidden);
       }
-    } else if ((this.state === 'map' && inp.hit('KeyM')) || (this.state === 'passport' && inp.hit('KeyJ'))) this.closePanels();
+    } else if ((this.state === 'map' && inp.hit('KeyM')) || (this.state === 'passport' && inp.hit('KeyJ')) || (this.state === 'missions' && inp.hit('KeyQ'))) this.closePanels();
 
     // simulation
     const p = this.player;
     if (this.state === 'play') {
       p.update(dt, inp, this.rig.yaw);
       this.rig.update(dt, inp, p);
+      this.missions.update(dt);
     } else if (this.state === 'card') {
       inp.enabled = true;
       const l = inp.takeLook();
@@ -645,7 +695,7 @@ export class Game {
     this.sky.day = SEASON_DAY[s.season];
     this.sky.update(s.season === 2 ? this.hours + 1 : this.hours, this.camera, focus);
 
-    if (this.state === 'play' || this.state === 'map' || this.state === 'passport' || this.state === 'pause' || this.state === 'settings') this.updateHud(dt);
+    if (this.state === 'play' || this.state === 'map' || this.state === 'passport' || this.state === 'missions' || this.state === 'pause' || this.state === 'settings') this.updateHud(dt);
 
     this.post.render(this.scene, this.camera);
     if (this.autoQuality) this.adaptQuality(dt);
@@ -686,7 +736,7 @@ export class Game {
         writeSave(this.save);
       }
     } else this.hud.setPrompt(null);
-    this.hud.drawMinimap(this.minimapBitmap, w.bounds, p.pos.x, p.pos.z, this.rig.yaw, 1, this.passportMarkers().filter((m) => !m.got), this.others.positions());
+    this.hud.drawMinimap(this.minimapBitmap, w.bounds, p.pos.x, p.pos.z, this.rig.yaw, 1, this.passportMarkers().filter((m) => !m.got), this.others.positions(), this.missions.goal());
     if (this.save.settings.labels && this.state === 'play') {
       if ((T.labels -= dt) < 0) {
         T.labels = 0.25;

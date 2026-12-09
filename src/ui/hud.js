@@ -18,14 +18,22 @@ export class HUD {
       'div',
       { class: 'chips' },
       h('div', { class: 'chip', title: 'Time of day' }, this.timeIcon, this.timeText),
+      h('button', { class: 'chip', title: 'Missions (Q)', onclick: () => game.openMissions() }, ICON.flag(), h('span', { class: 'long' }, 'Missions')),
       h('button', { class: 'chip', title: 'Open your passport (J)', onclick: () => game.openPassport() }, ICON.stamp(), this.passText),
     );
+    // the active mission: what to do next, how far, and the clock
+    this.trackHead = h('div', { class: 'hd' });
+    this.trackText = h('div', { class: 'tx' });
+    this.trackSub = h('div', { class: 'sub' });
+    this.trackClock = h('div', { class: 'clock' });
+    this.tracker = h('div', { class: 'tracker off', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'row' }, this.trackHead, this.trackClock), this.trackText, this.trackSub);
+    this.countdown = h('div', { class: 'countdown off', 'aria-live': 'assertive' });
 
     this.mapCanvas = h('canvas', { width: 392, height: 392 });
     this.minimap = h('button', { class: 'minimap', title: 'Open the campus map (M)', 'aria-label': 'Open the campus map', onclick: () => game.openMap() }, this.mapCanvas, (this.north = h('div', { class: 'north' }, 'N')));
 
     const key = (k, t) => h('div', {}, h('kbd', { class: 'k' }, k), t);
-    this.keys = h('div', { class: 'keys' }, key('W A S D', 'Walk'), key('Shift', 'Sprint'), key('Space', 'Jump'), key('Drag', 'Look around'), key('B', 'Bike'), key('E', 'Interact'), key('M', 'Map'), key('J', 'Passport'), key('V', 'First person'), key('Enter', 'Chat'), key('G', 'Play tag'), key('Esc', 'Menu'), key('H', 'Hide these tips'));
+    this.keys = h('div', { class: 'keys' }, key('W A S D', 'Walk'), key('Shift', 'Sprint'), key('Space', 'Jump'), key('Drag', 'Look around'), key('B', 'Bike'), key('E', 'Interact'), key('M', 'Map'), key('J', 'Passport'), key('Q', 'Missions'), key('V', 'First person'), key('Enter', 'Chat'), key('G', 'Play tag'), key('Esc', 'Menu'), key('H', 'Hide these tips'));
 
     this.promptText = h('span');
     this.prompt = h('div', { class: 'prompt off' }, h('kbd', { class: 'k' }, 'E'), this.promptText);
@@ -46,7 +54,7 @@ export class HUD {
     });
     this.chatInput.addEventListener('blur', () => this.closeChat());
     this.board = h('div', { class: 'tagboard off', 'aria-live': 'polite' });
-    this.el.append(this.labels, this.where, this.chips, this.minimap, this.keys, this.chat, this.board, this.prompt, this.toasts);
+    this.el.append(this.labels, this.where, this.tracker, this.countdown, this.chips, this.minimap, this.keys, this.chat, this.board, this.prompt, this.toasts);
 
     this.lastWhere = '';
     this.tagPool = [];
@@ -147,8 +155,42 @@ export class HUD {
     setTimeout(() => box.remove(), 4200);
   }
 
+  /** The mission tracker: { head, text, sub, clock, hot } or null to hide it. */
+  setTracker(t) {
+    if (!t) return this.tracker.classList.add('off');
+    this.tracker.classList.remove('off');
+    this.trackHead.textContent = t.head;
+    this.trackText.textContent = t.text;
+    this.trackSub.textContent = t.sub || '';
+    this.trackClock.textContent = t.clock || '';
+    this.trackClock.classList.toggle('hot', !!t.hot);
+  }
+
+  /** Big centre text for a race start ('3', '2', '1', 'GO!'), null to clear. */
+  setCountdown(text) {
+    if (!text) return this.countdown.classList.add('off');
+    if (this.countdown.textContent !== text) {
+      this.countdown.textContent = text;
+      this.countdown.classList.remove('pop');
+      void this.countdown.offsetWidth;
+      this.countdown.classList.add('pop');
+    }
+    this.countdown.classList.remove('off');
+  }
+
+  /** A stamp-style moment for a finished mission or race. */
+  bigMoment({ code, label, title, text, ink }) {
+    this.el.querySelectorAll('.stamp-moment').forEach((e) => e.remove());
+    const rot = (Math.random() * 16 - 12).toFixed(1) + 'deg';
+    const stamp = h('div', { class: 'stamp', style: { '--rot': rot, ...(ink ? { '--ink': ink } : {}) } }, code, h('small', {}, label));
+    const box = h('div', { class: 'stamp-moment' }, stamp, h('div', { class: 'caption' }, h('strong', {}, title), text));
+    this.el.appendChild(box);
+    setTimeout(() => box.classList.add('out'), 4600);
+    setTimeout(() => box.remove(), 5200);
+  }
+
   /** Minimap: heading-up, drawn from a pre-rendered bitmap of the whole world. */
-  drawMinimap(bitmap, bounds, x, z, yaw, ppm, markers = [], others = []) {
+  drawMinimap(bitmap, bounds, x, z, yaw, ppm, markers = [], others = [], goal = null) {
     const c = this.mapCanvas, g = c.getContext('2d');
     const W = c.width, H = c.height, zoom = 1.6; // canvas px per bitmap px
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -188,6 +230,28 @@ export class HUD {
       g.fill();
       g.lineWidth = 2 / zoom * 1.6;
       g.strokeStyle = '#fff';
+      g.stroke();
+      g.restore();
+    }
+    // the mission goal: a gold diamond, pinned to the rim when it's off the map
+    if (goal) {
+      let mx = (goal.x - x) * ppm, mz = (goal.z - z) * ppm;
+      const d = Math.hypot(mx, mz), lim = 112 / zoom;
+      if (d > lim) (mx *= lim / d), (mz *= lim / d);
+      g.save();
+      g.translate(mx, mz);
+      g.rotate(-yaw);
+      const s = 8 / zoom * 1.6;
+      g.beginPath();
+      g.moveTo(0, -s);
+      g.lineTo(s * 0.75, 0);
+      g.lineTo(0, s);
+      g.lineTo(-s * 0.75, 0);
+      g.closePath();
+      g.fillStyle = '#fdbf57';
+      g.fill();
+      g.lineWidth = 2.2 / zoom * 1.6;
+      g.strokeStyle = '#7a003c';
       g.stroke();
       g.restore();
     }
