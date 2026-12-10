@@ -40,9 +40,9 @@ export class Study {
     this.stopTicker = null;
     this.titleShown = '';
     addEventListener('pagehide', () => this.bank());
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !this.session) this.setTitle(PAGE_TITLE);
-    });
+    const back = () => !document.hidden && !this.session && this.setTitle(PAGE_TITLE);
+    document.addEventListener('visibilitychange', back);
+    addEventListener('focus', back);
   }
 
   get focusing() {
@@ -152,7 +152,8 @@ export class Study {
     if (early) return this.setTitle(PAGE_TITLE);
     g.hud.bigMoment({ code: String(mins), label: 'MINUTES', title: 'Focus session done', text: `${this.today()} min today. Take a break, or go again.`, ink: '#1c5446' });
     g.checkStamps();
-    if (document.hidden) {
+    // (away: in another tab, or in another window with this one still on screen)
+    if (document.hidden || !document.hasFocus()) {
       this.setTitle(`Session done · ${PAGE_TITLE}`);
       if (this.stats.notify && window.Notification?.permission === 'granted') {
         try {

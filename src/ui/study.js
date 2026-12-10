@@ -21,10 +21,10 @@ export class StudyPanel {
   /** The others in the library, people with a focus timer on first. */
   others() {
     const now = performance.now(), out = [];
-    for (const r of this.game.others.remote.values()) {
+    for (const [id, r] of this.game.others.remote) {
       if (!r.inside) continue;
       const secs = r.study ? Math.max(0, (r.study.end - now) / 1000) : 0;
-      out.push({ name: r.name, kind: secs > 0 ? r.study.kind : null, secs, mins: r.study?.mins || 0 });
+      out.push({ id, name: r.name, kind: secs > 0 ? r.study.kind : null, secs, mins: r.study?.mins || 0 });
     }
     return out.sort((a, b) => (a.kind === 'focus' ? 0 : 1) - (b.kind === 'focus' ? 0 : 1) || a.name.localeCompare(b.name));
   }
@@ -35,7 +35,7 @@ export class StudyPanel {
     if (!show) return void (this.key = '');
     const s = st.session, others = this.others();
     const joinable = !s && st.seat ? others.filter((o) => o.kind === 'focus' && o.secs > 90).slice(0, 2) : [];
-    const key = [g.inside ? 1 : 0, st.seat?.i ?? '-', s?.kind, s?.end, st.result?.mins, st.result?.early, st.stats.len, st.stats.notify, st.stats.mins, this.confirm, joinable.map((o) => o.name).join('/')].join('|');
+    const key = [g.inside ? 1 : 0, st.seat?.i ?? '-', s?.kind, s?.end, st.result?.mins, st.result?.early, st.stats.len, st.stats.notify, st.stats.mins, this.confirm, joinable.map((o) => o.id + o.name).join('/')].join('|');
     if (key !== this.key) (this.key = key), this.render(joinable);
     // the clock, and the list of who's here, tick along without rebuilding the card
     if (s && this.timeEl) {
@@ -43,7 +43,7 @@ export class StudyPanel {
       this.barEl.style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - (st.remaining / (s.total * 60))))})`;
     }
     for (const b of this.joinEls || []) {
-      const o = others.find((q) => q.name === b.dataset.name);
+      const o = others.find((q) => q.id === b.dataset.id);
       if (o) b.lastChild.textContent = `${clock(o.secs)} left`;
     }
     if ((this.t -= dt) > 0) return;
@@ -91,7 +91,7 @@ export class StudyPanel {
       ];
     } else if (st.seat) {
       this.confirm = false;
-      const note = window.Notification
+      const note = window.Notification && !g.touch // (phones don't allow a page to do this)
         ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!S.notify && Notification.permission === 'granted', onchange: (e) => st.setNotify(e.target.checked).then(() => (this.key = '')) }), 'Notify me when the timer ends')
         : null;
       kids = [
@@ -99,7 +99,7 @@ export class StudyPanel {
         h('div', { class: 'pills', role: 'group', 'aria-label': 'Session length' }, LENGTHS.map((m) => h('button', { class: 'pill', 'aria-pressed': String(S.len === m), onclick: () => ((S.len = m), (this.key = '')) }, `${m}`)), h('span', {}, 'min')),
         h('div', { class: 'btns' }, h('button', { class: 'btn gold', onclick: () => st.start(S.len) }, 'Start focusing')),
         joinable.map((o) => {
-          const b = h('button', { class: 'btn join', 'data-name': o.name, onclick: () => st.start(0, { name: o.name, secs: o.secs - (performance.now() - b._t) / 1000, mins: o.mins }) }, h('span', {}, `Join ${o.name}’s timer`), h('small', {}, `${clock(o.secs)} left`));
+          const b = h('button', { class: 'btn join', 'data-id': o.id, onclick: () => st.start(0, { name: o.name, secs: o.secs - (performance.now() - b._t) / 1000, mins: o.mins }) }, h('span', {}, `Join ${o.name}’s timer`), h('small', {}, `${clock(o.secs)} left`));
           b._t = performance.now();
           this.joinEls.push(b);
           return b;

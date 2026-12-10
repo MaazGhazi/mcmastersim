@@ -69,6 +69,9 @@ export class HUD {
     this.chSub = h('div', { class: 'sub' });
     this.challenge = h('div', { class: 'challenge off', role: 'status' }, h('div', { class: 'hd' }, 'Daily challenge'), this.chText, this.chSub);
     this.el.append(this.challenge);
+    // what's new in this release, when you join
+    this.news = h('div', { class: 'news off', role: 'status', 'aria-label': 'What’s new' });
+    this.el.append(this.news);
     this.el.append(this.labels, this.where, this.tracker, this.countdown, this.chips, this.minimap, this.keys, this.chat, this.board, this.raceBoard, this.invite, this.prompt, this.toasts);
 
     this.lastWhere = '';
@@ -190,6 +193,20 @@ export class HUD {
     this.challenge.classList.toggle('done', !!v.done);
     this.challenge.classList.toggle('hot', !!v.hot);
     this.challenge.classList.remove('off');
+  }
+
+  /** The "what's new" card: { head, title, text, how, onGo, onGuide, onClose }. Null hides it. */
+  setAnnouncement(v) {
+    if (!v) return this.news.classList.add('off');
+    this.news.replaceChildren(
+      h('button', { class: 'close-x', 'aria-label': 'Close', onclick: v.onClose }, '×'),
+      h('div', { class: 'hd' }, v.head),
+      h('div', { class: 'ti' }, v.title),
+      h('p', {}, v.text),
+      h('p', { class: 'how' }, v.how),
+      h('div', { class: 'btns' }, h('button', { class: 'btn gold', onclick: v.onGo }, 'Take me there'), h('button', { class: 'btn quiet', onclick: v.onGuide }, 'I’ll walk, show me the way')),
+    );
+    this.news.classList.remove('off');
   }
 
   setInvite(v) {

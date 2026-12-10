@@ -470,3 +470,17 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--maroon);
   .study .time { font-size: 44px; }
   .study .sub { font-size: 12px; }
 }
+
+/* ---------------------------------------------------------------- what's new, when you join */
+.news {
+  position: absolute; z-index: 3; left: 50%; top: calc(140px + var(--safe-t)); transform: translateX(-50%); width: min(430px, calc(100vw - 24px)); padding: 14px 18px 16px;
+  background: var(--maroon); color: var(--white); border-top: 5px solid var(--gold); border-radius: 0 0 6px 6px; box-shadow: var(--shadow); animation: fade 0.4s;
+}
+.news.off { display: none; }
+.news .hd { display: inline-block; padding: 1px 8px; background: var(--gold); color: var(--maroon-ink); font-family: var(--cond); font-weight: 700; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; }
+.news .ti { margin-top: 6px; padding-right: 36px; font-family: var(--cond); font-weight: 700; font-size: 30px; line-height: 1.05; }
+.news p { margin: 6px 0 0; font-size: 15px; line-height: 1.45; }
+.news .how { font-size: 14px; color: var(--gold-soft); }
+.news .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.news .btn { padding: 8px 14px; }
+.news .close-x { top: 8px; right: 8px; width: 34px; height: 34px; background: rgb(255 255 255 / 0.12); }

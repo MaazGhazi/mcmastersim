@@ -22,6 +22,7 @@ import { TitleScreen } from '../ui/title.js';
 import { TouchControls } from '../ui/touch.js';
 import { clamp, flatCentroid, pointInFlatRing } from '../util/math.js';
 import { ALUMNI } from '../data/alumni.js';
+import { ANNOUNCEMENT } from '../data/announcement.js';
 import { Alumni } from '../world/alumni.js';
 import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
@@ -206,6 +207,8 @@ export class Game {
     }
     const t = (this.inside = this.thode), s = t.spawn();
     t.setQuality(this.save.settings.quality);
+    this.hud.setAnnouncement(null);
+    this.missions.endGuide();
     t.scene.add(p.object);
     p.world = this.rig.world = t.physics;
     p.place(s.x, s.z, s.heading);
@@ -497,6 +500,29 @@ export class Game {
     this.hud.setKeysVisible(!this.touch);
     this.touch?.show(true);
     this.canvas.focus();
+    this.showAnnouncement();
+  }
+
+  /** What's new, once each time someone joins, with a way to get there. */
+  showAnnouncement() {
+    const a = ANNOUNCEMENT, d = this.thodeDoor;
+    if (!a || !d || this.announced) return;
+    this.announced = true;
+    const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
+    this.hud.setAnnouncement({
+      ...a,
+      how: this.touch ? a.howTouch : a.how,
+      onGo: () => {
+        close();
+        this.teleport(d.x + d.nx * 2.2, d.z + d.nz * 2.2, Math.atan2(-d.nx, -d.nz));
+      },
+      onGuide: () => {
+        close();
+        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5 };
+        this.hud.toast('Follow the gold beam to Thode’s doors', 4000);
+      },
+      onClose: close,
+    });
   }
 
   /** The real all-time player count, on the title screen and in the top bar. */

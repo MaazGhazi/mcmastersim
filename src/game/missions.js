@@ -348,7 +348,7 @@ export class Missions {
       if (this.invite) this.renderInvite();
       if (this.board && performance.now() > this.board.until) this.renderBoard();
     }
-    if (!a) return;
+    if (!a && !this.guide) return;
     // the beacon over the current goal
     const goal = this.goal();
     this.beacon.visible = !!goal;
@@ -356,6 +356,7 @@ export class Missions {
       this.beacon.position.set(goal.x, g.world.groundHeight(goal.x, goal.z) - 1, goal.z);
       this.beacon.material.opacity = 0.7 + Math.sin(performance.now() / 300) * 0.12;
     }
+    if (!a) return this.renderTracker();
 
     if (a.kind === 'story') {
       const st = a.m.steps[a.step];
@@ -452,14 +453,23 @@ export class Missions {
   /** Where the arrow and beacon point: the current step's target, nearest copy of it. */
   goal() {
     const a = this.active;
+    if (!a && this.guide) return this.guide; // just showing the way somewhere (the "what's new" card)
     if (!a || a.kind === 'hunt' || !a.target) return null;
     return a.target.at(this.game.player.pos);
   }
 
+  endGuide() {
+    if (!this.guide) return;
+    this.guide = null;
+    if (this.active) return;
+    this.beacon.visible = false;
+    this.game.hud.setTracker(null);
+  }
+
   renderTracker() {
     const g = this.game, a = this.active, p = g.player.pos;
-    if (!a) return g.hud.setTracker(null);
     const dist = (q) => (q ? `${Math.max(0, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / 5) * 5)} m` : '');
+    if (!a) return g.hud.setTracker(this.guide ? { head: 'On your way', text: 'Walk to Thode Library’s doors', sub: dist(this.guide) } : null);
     if (a.kind === 'story') {
       const st = a.m.steps[a.step];
       const left = a.limit ? Math.max(0, a.limit - a.t) : null;
