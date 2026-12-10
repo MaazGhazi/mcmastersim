@@ -1,6 +1,31 @@
 import * as THREE from 'three';
 import { CLOTH, Character, DEFAULT_LOOK, HAIR_STYLES, SKIN, TOPS } from '../player/character.js';
 import { clamp, damp, dampAngle } from '../util/math.js';
+import { ALUMNI } from '../data/alumni.js';
+import { HUNTS, RACES, STORY } from '../data/missions.js';
+
+/** What other players just did, as one line ("Sam just finished Welcome Week"). Null for anything we don't recognise. */
+function activityText(name, m) {
+  const id = typeof m.i === 'string' ? m.i : '';
+  if (m.a === 'story') {
+    const s = STORY.find((x) => x.id === id);
+    return s && `${name} just finished ${s.title}`;
+  }
+  if (m.a === 'hunt') {
+    const s = HUNTS.find((x) => x.id === id);
+    return s && `${name} just finished the ${s.title} hunt`;
+  }
+  if (m.a === 'race') {
+    const s = RACES.find((x) => x.id === id), medal = ['Gold', 'Silver', 'Bronze'].includes(m.x) ? m.x : null;
+    return s && medal && `${name} won ${medal.toLowerCase()} in ${s.title}`;
+  }
+  if (m.a === 'alum') {
+    const s = ALUMNI.find((x) => x.id === id);
+    return s && `${name} just met ${s.name}`;
+  }
+  if (m.a === 'daily') return `${name} finished today’s daily missions`;
+  return null;
+}
 
 /**
  * Other people on the same campus. Every player sends where they are (and what they look like) a few times a second
@@ -195,7 +220,7 @@ function nameTag(text, style = 'plain') {
 }
 
 /** A speech bubble over someone's head (wrapped to three lines). */
-function bubble(text) {
+export function bubble(text) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
@@ -233,7 +258,7 @@ function bubble(text) {
   s.renderOrder = 11;
   return s;
 }
-const freeSprite = (s) => {
+export const freeSprite = (s) => {
   if (!s) return;
   s.removeFromParent();
   s.material.map.dispose();
@@ -310,6 +335,25 @@ export class Multiplayer {
     if (!this.net) return hud.addChat({ note: true, text: 'You are playing offline.' });
     if (!this.remote.size) hud.addChat({ note: true, text: 'Nobody else is here yet. Share the link!' });
     this.net.publish(this.topic, JSON.stringify({ c: t, n: this.game.player.char.look.name }));
+  }
+
+  /** Tell everyone on campus what we just did (a mission, a medal, meeting someone famous). */
+  announce(a, i, x) {
+    if (!this.net) return;
+    const m = { a, n: this.game.player.char.look.name };
+    if (i) m.i = i;
+    if (x) m.x = x;
+    this.net.publish(this.topic, JSON.stringify(m));
+  }
+
+  /** The room only draws so many others, so past that the count is a floor. */
+  get full() {
+    return this.remote.size >= MAX_REMOTE;
+  }
+
+  /** How many real people are here, counting us. */
+  get people() {
+    return this.online ? this.remote.size + 1 : 0;
   }
 
   // -------------------------------------------------------------------------------------------- tag
@@ -427,6 +471,17 @@ export class Multiplayer {
       r.bubbleT = 6;
       return;
     }
+    // someone did something worth hearing about (at most one every few seconds each)
+    if (typeof m.a === 'string') {
+      const now = performance.now(), key = `a:${id}`;
+      if (now - (this.chatFrom.get(key) || 0) < 4000) return;
+      this.chatFrom.set(key, now);
+      const text = activityText(r?.name ?? cleanName(m.n), m);
+      if (!text) return;
+      hud.addChat({ note: true, text });
+      if (this.game.state === 'play') hud.toast(text, 3200);
+      return;
+    }
     // someone tagged someone
     if (typeof m.tag === 'string') {
       if (!r) return;
@@ -490,7 +545,7 @@ export class Multiplayer {
   /** Where everyone else is, for the maps. */
   positions() {
     const out = [];
-    for (const r of this.remote.values()) out.push({ x: r.char.root.position.x, z: r.char.root.position.z, it: r.tagOn && r.it, name: r.name });
+    for (const r of this.remote.values()) out.push({ x: r.char.root.position.x, z: r.char.root.position.z, it: r.tagOn && r.it, tag: r.tagOn, name: r.name, dim: this.tag.on && !r.tagOn });
     return out;
   }
 

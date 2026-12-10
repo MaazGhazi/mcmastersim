@@ -28,6 +28,7 @@ import { Input } from './input.js';
 import { Missions } from './missions.js';
 import { Multiplayer } from './multiplayer.js';
 import { loadSave, writeSave } from './save.js';
+import { countPlay, fetchStats } from './stats.js';
 
 const SEASON_DAY = [252, 292, 20];
 
@@ -127,6 +128,7 @@ export class Game {
     this.title.progress(1, 'Ready');
     this.state = 'title';
     this.title.ready(!!this.save.look);
+    fetchStats().then((st) => st && this.showStats(st));
     this.lastT = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
     if (import.meta.env.DEV) window.__game = this; // handy in the console while developing
@@ -241,7 +243,9 @@ export class Game {
     if (t.poi) {
       const ps = d.pois.filter((x) => x.n === t.poi);
       if (!ps.length) return null;
-      return { at: near(ps), points: ps, test: (p) => ps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (t.r || 15)) };
+      // point at a copy you can walk up to (some are inside buildings: a Tim Hortons in a hospital) when there is one
+      const outside = ps.filter((q) => !w.buildingAt(q.x, q.z, 0));
+      return { at: near(outside.length ? outside : ps), points: ps, test: (p) => ps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < (t.r || 15)) };
     }
     if (t.art) {
       const a = w.props.art.find((x) => x.name === t.art);
@@ -315,7 +319,7 @@ export class Game {
         writeSave(this.save);
         const n = this.stampCount();
         this.hud.stampMoment(it, n, this.passport.items.length);
-        if (it.kind === 'alum') this.alumni.setMet(it.id, true), this.missions?.event('meet');
+        if (it.kind === 'alum') this.alumni.setMet(it.id, true), this.missions?.event('meet'), this.others.announce('alum', it.id);
         this.hud.setPassport(n, this.passport.items.length);
         break;
       }
@@ -394,11 +398,18 @@ export class Game {
     this.rig.snapBehind(this.player.heading);
     this.player.char.setVisible(true);
     this.others.start();
+    countPlay().then((st) => st && this.showStats(st));
     this.input.enabled = true;
     this.keysShownAt = performance.now();
     this.hud.setKeysVisible(!this.touch);
     this.touch?.show(true);
     this.canvas.focus();
+  }
+
+  /** The real all-time player count, on the title screen and in the top bar. */
+  showStats(st) {
+    this.title.setStats(st);
+    this.hud.setTotal(st);
   }
 
   toTitle() {
@@ -689,7 +700,7 @@ export class Game {
 
     const focus = this.state === 'title' ? this.rig.fly.center : p.pos;
     this.world.update(dt, focus, this.camera.position);
-    this.life.update(dt, p, U.uNight.value, this.camera);
+    this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
     this.alumni.update(dt, p, this.camera);
     this.others.update(dt);
     this.sky.day = SEASON_DAY[s.season];
@@ -729,6 +740,10 @@ export class Game {
       if ((T.stamps -= dt) < 0) {
         T.stamps = 0.4;
         this.checkStamps();
+      }
+      if ((T.people = (T.people ?? 0) - dt) < 0) {
+        T.people = 1;
+        this.hud.setPeople(this.others.people, this.others.full);
       }
       if ((T.save -= dt) < 0) {
         T.save = 10;

@@ -10,6 +10,7 @@ export class MapView {
     this.results = h('div', { class: 'map-results', role: 'listbox' });
     this.card = h('div', { class: 'map-card hidden' });
     const legend = (c, t) => h('span', {}, h('i', { style: { background: c } }), t);
+    const dot = (style, t) => h('span', {}, h('i', { style: { ...style, borderRadius: '50%', width: '10px', height: '10px', margin: '0 2px' } }), t);
     this.el = h(
       'div',
       { class: 'mapview hidden', role: 'dialog', 'aria-label': 'Campus map' },
@@ -17,7 +18,11 @@ export class MapView {
       h('div', { class: 'map-top' }, this.search, this.results),
       h('button', { class: 'btn gold map-close', onclick: () => game.closeMap() }, 'Close map'),
       h('button', { class: 'btn map-sv', title: 'Open the real place in Google Street View (new tab)', onclick: () => game.openStreetViewHere() }, 'Street View here'),
-      h('div', { class: 'map-legend' }, legend(MAPC.campus, 'McMaster buildings'), legend(MAPC.bld, 'Other buildings'), legend(MAPC.wood, 'Woods'), legend(MAPC.water, 'Water'), legend('#fdbf57', 'Passport stamp to find')),
+      h('div', { class: 'map-legend' }, legend(MAPC.campus, 'McMaster buildings'), legend(MAPC.bld, 'Other buildings'), legend(MAPC.wood, 'Woods'), legend(MAPC.water, 'Water'), legend('#fdbf57', 'Passport stamp to find'),
+        dot({ background: '#3d8bfd', boxShadow: '0 0 0 2px #fff' }, 'Player'),
+        dot({ background: '#3d8bfd', boxShadow: '0 0 0 2.5px #fdbf57, 0 0 0 4.5px #24000f' }, 'Playing tag'),
+        dot({ background: '#e0332f', boxShadow: '0 0 0 2.5px #fdbf57, 0 0 0 4.5px #24000f' }, 'IT'),
+      ),
       this.card,
     );
     root.appendChild(this.el);
@@ -135,22 +140,34 @@ export class MapView {
       }
     }
     // everyone else on campus
-    for (const o of this.game.others?.positions() || []) {
+    // (playing tag: thick gold ring; IT: red; while you play tag, everyone else fades back)
+    for (const o of [...(this.game.others?.positions() || [])].sort((a, b) => (a.tag ? 1 : 0) - (b.tag ? 1 : 0))) {
       const [sx, sy] = R.toScreen(v, o.x, o.z);
+      g.save();
+      g.globalAlpha = o.dim ? 0.35 : 1;
+      const r = (o.it ? 10 : o.tag ? 9 : 7) * this.dpr;
+      if (o.tag) {
+        g.beginPath();
+        g.arc(sx, sy, r + 4 * this.dpr, 0, Math.PI * 2);
+        g.fillStyle = '#24000f';
+        g.fill();
+      }
       g.beginPath();
-      g.arc(sx, sy, (o.it ? 9 : 7) * this.dpr, 0, Math.PI * 2);
+      g.arc(sx, sy, r, 0, Math.PI * 2);
       g.fillStyle = o.it ? '#e0332f' : '#3d8bfd';
       g.fill();
-      g.lineWidth = 2.5 * this.dpr;
-      g.strokeStyle = '#fff';
+      g.lineWidth = (o.tag ? 4 : 2.5) * this.dpr;
+      g.strokeStyle = o.tag ? '#fdbf57' : '#fff';
       g.stroke();
       g.font = `600 ${13 * this.dpr}px "Barlow Condensed", sans-serif`;
       g.textAlign = 'center';
       g.lineWidth = 3 * this.dpr;
       g.strokeStyle = 'rgba(36,0,15,0.85)';
-      g.strokeText(o.name, sx, sy - 13 * this.dpr);
-      g.fillStyle = '#fff';
-      g.fillText(o.name, sx, sy - 13 * this.dpr);
+      const label = o.it ? `IT · ${o.name}` : o.name;
+      g.strokeText(label, sx, sy - 13 * this.dpr);
+      g.fillStyle = o.it ? '#ff8c86' : o.tag ? '#fdbf57' : '#fff';
+      g.fillText(label, sx, sy - 13 * this.dpr);
+      g.restore();
     }
     // you are here
     const p = this.game.player.pos;

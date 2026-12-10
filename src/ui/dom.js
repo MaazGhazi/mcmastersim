@@ -34,6 +34,7 @@ export const ICON = {
   sun: () => svg('<circle cx="12" cy="12" r="4.5" fill="#fdbf57"/><g stroke="#fdbf57" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g>'),
   moon: () => svg('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="#e9e1d1"/>'),
   flag: () => svg('<path d="M6 21V4" stroke="#fdbf57" stroke-width="2" stroke-linecap="round"/><path d="M7 4.5h11l-2.5 3.5 2.5 3.5H7z" fill="#fdbf57"/>'),
+  people: () => svg('<circle cx="9" cy="8" r="3.2" fill="#fdbf57"/><path d="M3 19c0-3.5 2.7-5.5 6-5.5s6 2 6 5.5z" fill="#fdbf57"/><circle cx="16.5" cy="9" r="2.6" fill="#fdbf57" opacity=".7"/><path d="M16 14c3 0 5 1.7 5 4.6h-4.3c0-1.8-.3-3.3-.7-4.6z" fill="#fdbf57" opacity=".7"/>'),
   stamp: () => svg('<circle cx="12" cy="12" r="9" fill="none" stroke="#fdbf57" stroke-width="2"/><circle cx="12" cy="12" r="6" fill="none" stroke="#fdbf57" stroke-width="1.2"/><path d="M8.5 12.5l2.2 2.2 4.8-5" fill="none" stroke="#fdbf57" stroke-width="2" stroke-linecap="round"/>'),
   tree: () => svg('<circle cx="12" cy="9" r="6" fill="currentColor"/><rect x="11" y="13" width="2" height="8" fill="currentColor"/>'),
   road: () => svg('<path d="M9 3L5 21M15 3l4 18" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 5v3M12 11v3M12 17v3" stroke="currentColor" stroke-width="2"/>'),

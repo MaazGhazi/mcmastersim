@@ -12,9 +12,9 @@ export const STORY = [
     id: 'late-for-830',
     title: 'Late for an 8:30',
     code: '8:30',
-    blurb: 'You slept through two alarms. Grab a coffee and get to your lecture in MDCL before the prof starts.',
+    blurb: 'You slept through two alarms. Cut across campus and get to your lecture in MDCL before the prof starts.',
     steps: [
-      { text: 'Grab a double-double at the Tim Hortons in the Student Centre', target: { poi: 'Tim Hortons', r: 14 } },
+      { text: 'Cut across campus past the Senator McMaster statue', target: { art: 'Senator William McMaster', r: 14 } },
       { text: 'Get to your lecture in MDCL before it starts', target: { building: 'Michael G. DeGroote Centre for Learning and Discovery' }, time: 'auto' },
     ],
     done: 'Made it, and the prof was still fighting with the projector.',
@@ -23,11 +23,11 @@ export const STORY = [
     id: 'welcome-week',
     title: 'Welcome Week',
     code: 'WW',
-    blurb: 'First day on campus. Find your feet: the arch, the Student Centre, dinner at Centro, then home to your residence.',
+    blurb: 'First day on campus. Find your feet: the arch, the Student Centre, the Welcome Week crowd on BSB Field, then home to your residence.',
     steps: [
       { text: 'Walk through the arch at University Hall', target: { building: 'University Hall' } },
       { text: 'Check out the Student Centre', target: { building: 'McMaster University Student Centre' } },
-      { text: 'Get dinner at Centro in the Commons', target: { poi: 'Centro', r: 18 } },
+      { text: 'Join the Welcome Week crowd on BSB Field', target: { place: 'BSB Field' } },
       { text: 'Find your room in the Peter George Centre', target: { building: 'Peter George Centre for Living and Learning' } },
     ],
     done: 'Welcome to Mac. You already know more of campus than most first-years.',
@@ -40,7 +40,7 @@ export const STORY = [
     steps: [
       { text: 'Try Mills Library', target: { building: 'Mills Memorial Library' } },
       { text: 'Mills is packed. Try Thode instead', target: { building: 'H.G. Thode Library of Science & Engineering' } },
-      { text: 'Thode is full too. Head to the Health Sciences Library', target: { poi: 'Health Sciences Library', r: 22 } },
+      { text: 'Thode is full too. Try the study space in MDCL', target: { building: 'Michael G. DeGroote Centre for Learning and Discovery' } },
       { text: 'Found a seat. Now take a break on a bench outside', target: { bench: true } },
     ],
     done: 'Three libraries and one bench later, you’re ready to study. Probably.',
@@ -98,7 +98,7 @@ export const STORY = [
 export const RACES = [
   { id: 'arch-to-stadium', title: 'Arch to Stadium', from: { building: 'University Hall' }, to: { place: 'Ron Joyce Stadium' }, blurb: 'From University Hall to Ron Joyce Stadium, on foot.' },
   { id: 'library-dash', title: 'Library Dash', from: { building: 'Mills Memorial Library' }, to: { building: 'H.G. Thode Library of Science & Engineering' }, blurb: 'Mills to Thode before the last study room goes.' },
-  { id: 'commons-to-jhe', title: 'Commons to JHE', from: { poi: 'Centro', r: 18 }, to: { building: 'John Hodgins Engineering Building' }, blurb: 'Breakfast at Centro to a 9:30 in JHE, end to end of campus.' },
+  { id: 'commons-to-jhe', title: 'Commons to JHE', from: { building: 'Commons Building' }, to: { building: 'John Hodgins Engineering Building' }, blurb: 'Out of the Commons and off to a 9:30 in JHE, end to end of campus.' },
   { id: 'bus-catch', title: 'Catch the Bus', from: { building: 'McMaster University Student Centre' }, to: { poi: 'McMaster University Bus Terminal', r: 30 }, blurb: 'The 51 leaves in a minute. Run.' },
   { id: 'village-run', title: 'Village Run', from: { building: 'L.R. Wilson Hall' }, to: { poi: 'Westdale Theatre', r: 22 }, blurb: 'Out of class and down to Westdale Village before the movie starts.' },
   { id: 'cootes-ride', title: 'Cootes Ride', bike: true, from: { building: 'David Braley Athletic Centre' }, to: { poi: 'Sassafras Point', r: 45 }, blurb: 'A bike race out to Sassafras Point. Starts on a bike.' },
@@ -114,7 +114,7 @@ export const HUNTS = [
 /** Daily missions: three a day from this pool, the same for everyone on a given date. */
 export const DAILY_POOL = [
   { kind: 'visit', text: (n) => `Drop by ${n}` },
-  { kind: 'eat', text: (n) => `Grab something at ${n}` },
+  { kind: 'spot', text: (n) => `Hang out at ${n}` },
   { kind: 'art', text: (n) => `Go and see ${n}` },
   { kind: 'walk', amount: 800, text: () => 'Walk or run 800 m' },
   { kind: 'bike', amount: 1200, text: () => 'Ride 1.2 km on a Bike Share bike' },
@@ -122,6 +122,7 @@ export const DAILY_POOL = [
   { kind: 'meet', text: () => 'Chat with another player, or walk up to a famous alum' },
 ];
 
-/** Daily-mission places: campus buildings and food spots worth a visit. */
+/** Daily-mission places: campus buildings worth a visit. */
 export const DAILY_BUILDINGS = ['University Hall', 'Mills Memorial Library', 'H.G. Thode Library of Science & Engineering', 'John Hodgins Engineering Building', 'Burke Science Building', 'Gilmour Hall', 'Hamilton Hall', 'Chester New Hall', 'Togo Salmon Hall', 'Kenneth Taylor Hall', 'L.R. Wilson Hall', 'Michael G. DeGroote Centre for Learning and Discovery', 'DeGroote School of Business', 'David Braley Athletic Centre', 'McMaster Museum of Art', 'Alumni Memorial Hall', 'Arthur Bourns Building', 'Engineering Technology Building', 'Information Technology Building', 'General Sciences Building', 'Life Sciences Building', 'Psychology Building', 'Commons Building', 'Refectory', 'Ivor Wynne Centre'];
-export const DAILY_FOOD = ['Centro', 'Willy Dog', 'The Phoenix', 'Bridges Cafe', 'La Piazza', 'TwelvEighty Bar & Grill', 'Union Market', 'Booster Juice', 'Math Cafe', 'E-Cafe', 'The Reactor Cafe and Lounge', 'Second Cup', 'Starbucks', 'Tim Hortons'];
+/** Outdoor spots for "hang out at" dailies (all reachable on foot: nothing inside a building). */
+export const DAILY_SPOTS = ['BSB Field', 'JHE Field', 'Alumni Field', 'Faculty Hollow', 'Alumni Oasis Garden', 'Indigenous Circle', 'Marshall Pond', 'Mona Campbell Outdoor Track', 'Ron Joyce Stadium', '10 Acre Field', 'Churchill Park', 'Westdale Aviary'];

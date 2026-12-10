@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DAILY_BUILDINGS, DAILY_FOOD, DAILY_POOL, HUNTS, RACES, STORY } from '../data/missions.js';
+import { DAILY_BUILDINGS, DAILY_POOL, DAILY_SPOTS, HUNTS, RACES, STORY } from '../data/missions.js';
 import { writeSave } from './save.js';
 
 const RUN = 8.8, BIKE = 16;
@@ -8,9 +8,11 @@ const RUN = 8.8, BIKE = 16;
 export class Missions {
   constructor(game) {
     this.game = game;
+    this.tgCache = new WeakMap();
     const s = game.save;
     s.missions = { done: {}, best: {}, hunts: {}, daily: null, streak: 0, lastDaily: null, ...(s.missions || {}) };
     this.data = s.missions;
+    for (const t of this.data.daily?.tasks || []) delete t._tg; // left in saves by an older version
     this.active = null;
     this.last = null; // what R retries
     this.group = new THREE.Group();
@@ -200,6 +202,7 @@ export class Missions {
     const what = a.m || a.hn;
     this.data.done[what.id] = Date.now();
     writeSave(g.save);
+    g.others?.announce(a.m ? 'story' : 'hunt', what.id);
     g.hud.bigMoment({ code: what.code || 'FOUND', label: 'MISSION COMPLETE', title: what.title, text: a.m ? a.m.done : `All ${a.hn.spots.length} found. Nice eyes.` });
     this.stop(true);
   }
@@ -210,6 +213,7 @@ export class Missions {
     const medal = t <= r.medals[0] ? 'Gold' : t <= r.medals[1] ? 'Silver' : t <= r.medals[2] ? 'Bronze' : null;
     if (!prev || t < prev) this.data.best[r.id] = Math.round(t * 100) / 100;
     writeSave(g.save);
+    if (medal) g.others?.announce('race', r.id, medal);
     const pb = prev && t < prev ? ` New best (was ${fmt(prev)}).` : prev ? ` Your best is ${fmt(prev)}.` : '';
     g.hud.bigMoment({ code: fmt(t), label: medal ? `${medal.toUpperCase()} MEDAL` : 'FINISHED', title: r.title, text: (medal ? `${medal}!` : `No medal this time: bronze is ${fmt(r.medals[2])}.`) + pb + ' R to race again.', ink: medal === 'Gold' ? '#b8860b' : medal === 'Silver' ? '#6b7a86' : medal === 'Bronze' ? '#8a5a2b' : null });
     this.stop(true);
@@ -282,7 +286,11 @@ export class Missions {
   // ------------------------------------------------------------------------------------------------ daily
   ensureDaily() {
     const key = today();
-    if (this.data.daily?.date === key) return;
+    if (this.data.daily?.date === key) {
+      // an older version could pick a food spot inside a building: swap any that aren't done for an outdoor spot
+      for (const t of this.data.daily.tasks) if (t.kind === 'eat') Object.assign(t, t.done ? { kind: 'spot', name: t.name } : { kind: 'spot', name: this.spotNames()[hash(key + t.name) % this.spotNames().length], prog: 0 });
+      return;
+    }
     const g = this.game, rnd = mulberry32(hash(key));
     const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
     const kinds = DAILY_POOL.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
@@ -291,13 +299,18 @@ export class Missions {
       if (tasks.length >= 3) break;
       let name = null;
       if (k.kind === 'visit') name = pick(DAILY_BUILDINGS.filter((n) => g.world.named.some((b) => b.name === n)));
-      else if (k.kind === 'eat') name = pick(DAILY_FOOD.filter((n) => g.world.data.pois.some((q) => q.n === n)));
+      else if (k.kind === 'spot') name = pick(this.spotNames());
       else if (k.kind === 'art') name = pick(g.world.props.art.map((a) => a.name).filter(Boolean));
-      if (['visit', 'eat', 'art'].includes(k.kind) && !name) continue;
+      if (['visit', 'spot', 'art'].includes(k.kind) && !name) continue;
       tasks.push({ kind: k.kind, name, amount: k.amount || 1, prog: 0, done: false });
     }
     this.data.daily = { date: key, tasks, all: false };
     writeSave(g.save);
+  }
+
+  /** The outdoor daily spots that are actually on the map. */
+  spotNames() {
+    return (this._spots ||= DAILY_SPOTS.filter((n) => this.game.world.places.some((p) => p.n.startsWith(n))));
   }
 
   dailyText(t) {
@@ -308,7 +321,7 @@ export class Missions {
 
   dailyTarget(t) {
     if (t.kind === 'visit') return this.game.resolveTarget({ building: t.name });
-    if (t.kind === 'eat') return this.game.resolveTarget({ poi: t.name, r: 16 });
+    if (t.kind === 'spot') return this.game.resolveTarget({ place: t.name });
     if (t.kind === 'art') return this.game.resolveTarget({ art: t.name, r: 12 });
     return null;
   }
@@ -330,6 +343,7 @@ export class Missions {
       y.setDate(y.getDate() - 1);
       this.data.streak = this.data.lastDaily === today(y) ? (this.data.streak || 0) + 1 : 1;
       this.data.lastDaily = d.date;
+      this.game.others?.announce('daily');
       this.game.hud.bigMoment({ code: `${this.data.streak}`, label: 'DAY STREAK', title: 'Daily missions done', text: this.data.streak > 1 ? `${this.data.streak} days in a row. New ones tomorrow.` : 'All three done. New ones tomorrow.' });
     }
     writeSave(this.game.save);
@@ -349,8 +363,10 @@ export class Missions {
     if ((this.dailyT -= dt) > 0) return;
     this.dailyT = 0.5;
     for (const t of tasks) {
-      if (t.done || !['visit', 'eat', 'art'].includes(t.kind)) continue;
-      const tg = (t._tg ||= this.dailyTarget(t));
+      if (t.done || !['visit', 'spot', 'art'].includes(t.kind)) continue;
+      // (cached off the task: tasks are saved as JSON, and a saved target would come back as a plain {})
+      let tg = this.tgCache.get(t);
+      if (tg === undefined) this.tgCache.set(t, (tg = this.dailyTarget(t)));
       if (tg?.test(p)) this.progress(t, 1);
     }
   }

@@ -18,6 +18,8 @@ export class HUD {
       'div',
       { class: 'chips' },
       h('div', { class: 'chip', title: 'Time of day' }, this.timeIcon, this.timeText),
+      (this.peopleChip = h('div', { class: 'chip off', title: 'Real players on campus right now' }, ICON.people(), (this.peopleText = h('span')))),
+      (this.totalChip = h('div', { class: 'chip off', title: 'Everyone who has played McMaster Simulator so far' }, ICON.people(), (this.totalText = h('span')))),
       h('button', { class: 'chip', title: 'Missions (Q)', onclick: () => game.openMissions() }, ICON.flag(), h('span', { class: 'long' }, 'Missions')),
       h('button', { class: 'chip', title: 'Open your passport (J)', onclick: () => game.openPassport() }, ICON.stamp(), this.passText),
     );
@@ -96,7 +98,7 @@ export class HUD {
     this.board.replaceChildren(
       h('div', { class: 'head' + (me?.it ? ' hot' : '') }, me?.it ? "You're IT! Tag someone" : 'Tag: stay away from IT'),
       ...rows.map((r) => h('div', { class: 'row' + (r.it ? ' it' : '') + (r.me ? ' me' : '') }, h('span', {}, (r.it ? 'IT · ' : '') + r.name), h('span', {}, fmt(r.secs)))),
-      h('div', { class: 'foot' }, 'Time spent as IT. G to leave'),
+      h('div', { class: 'foot' }, 'Time spent as IT. On the map: gold ring = in tag, red = IT. G to leave'),
     );
   }
 
@@ -167,6 +169,20 @@ export class HUD {
   }
 
   /** Big centre text for a race start ('3', '2', '1', 'GO!'), null to clear. */
+  /** The all-time player count (from the server). */
+  setTotal(st) {
+    const show = st?.total >= 20;
+    this.totalChip.classList.toggle('off', !show);
+    if (show) this.totalText.textContent = `${st.total.toLocaleString('en-CA')} Marauders so far`;
+  }
+
+  /** Real players here now, counting you. Shown only once there are a few: an empty-looking count helps nobody. */
+  setPeople(n, capped) {
+    const show = n >= 5;
+    this.peopleChip.classList.toggle('off', !show);
+    if (show) this.peopleText.textContent = `${n}${capped ? '+' : ''} on campus`;
+  }
+
   setCountdown(text) {
     if (!text) return this.countdown.classList.add('off');
     if (this.countdown.textContent !== text) {
@@ -216,20 +232,30 @@ export class HUD {
       g.stroke();
       g.restore();
     }
-    // the other players: blue, the one who's IT red
-    for (const o of others) {
+    // the other players: blue; playing tag, a thick gold ring (like their gold name tag); IT red.
+    // While you're playing tag, everyone who isn't fades back. Tag players draw last, on top.
+    for (const o of [...others].sort((a, b) => (a.tag ? 1 : 0) - (b.tag ? 1 : 0))) {
       let mx = (o.x - x) * ppm, mz = (o.z - z) * ppm;
-      const d = Math.hypot(mx, mz), lim = 118 / zoom;
+      const d = Math.hypot(mx, mz), lim = 118 / zoom, k = 1.6 / zoom;
       if (d > lim) (mx *= lim / d), (mz *= lim / d); // far away: pinned to the rim
       g.save();
       g.translate(mx, mz);
+      g.globalAlpha = o.dim ? 0.35 : d > lim ? 0.75 : 1;
       g.beginPath();
-      g.arc(0, 0, (o.it ? 6.5 : 5) / zoom * 1.6, 0, Math.PI * 2);
+      const r = (o.it ? 7 : o.tag ? 6.5 : 5) * k;
+      if (o.tag) {
+        // a dark halo, then a thick gold ring: stands out from the gold passport dots
+        g.beginPath();
+        g.arc(0, 0, r + 3.2 * k, 0, Math.PI * 2);
+        g.fillStyle = '#24000f';
+        g.fill();
+      }
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
       g.fillStyle = o.it ? '#e0332f' : '#3d8bfd';
-      g.globalAlpha = d > lim ? 0.7 : 1;
       g.fill();
-      g.lineWidth = 2 / zoom * 1.6;
-      g.strokeStyle = '#fff';
+      g.lineWidth = (o.tag ? 3.4 : 2) * k;
+      g.strokeStyle = o.tag ? '#fdbf57' : '#fff';
       g.stroke();
       g.restore();
     }

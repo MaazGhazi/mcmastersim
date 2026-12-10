@@ -12,5 +12,15 @@
     <canvas id="scene"></canvas>
     <div id="ui"></div>
     <script type="module" src="/src/main.js"></script>
+    <script>
+      // Cloudflare Web Analytics (cookieless), on the real site only, so local testing isn't counted
+      if (/(^|\.)mcmastersimulator\.com$|^mcmaster-sim-test\.vercel\.app$/.test(location.hostname)) {
+        const s = document.createElement('script');
+        s.defer = true;
+        s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+        s.dataset.cfBeacon = '{"token": "6c1d1a6127e0481c94ba6489c5e74a31"}';
+        document.body.appendChild(s);
+      }
+    </script>
   </body>
 </html>
