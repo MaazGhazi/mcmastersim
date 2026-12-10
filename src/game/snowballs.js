@@ -77,6 +77,7 @@ export class Snowballs {
     if (now - last < 200 || this.balls.length > 60) return; // at most a few a second each
     this.inFrom.set(id, now);
     const p = this.game.player.pos;
+    if (this.game.inside) return; // no snowball fights in the library
     if (Math.hypot(a[0] - p.x, a[2] - p.z) > 150) return; // too far away to matter
     if (Math.hypot(a[3], a[4], a[5]) > SPEED + LOFT + 6) return;
     this.spawn(a.slice(0, 3), a.slice(3), id);
@@ -85,7 +86,7 @@ export class Snowballs {
   /** Someone shoved us. Only counts if they're actually next to us. */
   onPush(id, r, d) {
     const g = this.game, p = g.player;
-    if (!r || !Array.isArray(d) || !d.every(Number.isFinite)) return;
+    if (!r || !Array.isArray(d) || !d.every(Number.isFinite) || g.inside) return;
     // (where we draw them lags a little behind where they say they are: either will do)
     if (Math.min(r.char.root.position.distanceTo(p.pos), r.to.distanceTo(p.pos)) > PUSH_REACH + 2.5) return;
     const l = Math.hypot(d[0], d[1]) || 1;
@@ -153,7 +154,7 @@ export class Snowballs {
     const g = this.game, inp = g.input, p = g.player, w = g.world;
     this.throwT -= dt;
     this.pushT -= dt;
-    if (g.state === 'play' && inp) {
+    if (g.state === 'play' && inp && !g.inside) {
       if (inp.hit('KeyF')) this.throw();
       if (inp.hit('KeyX')) this.push();
     }

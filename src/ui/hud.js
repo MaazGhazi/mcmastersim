@@ -124,7 +124,7 @@ export class HUD {
   }
 
   setWhere(info) {
-    const key = info.title + '|' + (info.sub || '');
+    const key = info.title + '|' + (info.sub || '') + '|' + (info.note || '');
     if (key === this.lastWhere) return;
     this.lastWhere = key;
     this.where.classList.add('swap');

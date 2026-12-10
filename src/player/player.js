@@ -35,6 +35,7 @@ export class Player {
     this.heading = heading;
     this.mode = 'walk';
     this.sitting = null;
+    this.sitLock = this.studyPose = false;
     this.world.collide(this.pos, RADIUS);
     this.pos.y = this.world.groundHeight(this.pos.x, this.pos.z, this.pos.y + 1);
     this.sync();
@@ -64,6 +65,27 @@ export class Player {
     this.heading = bench.rot;
   }
 
+  /** Sit in a chair indoors: seat = { wx, wz, y, rot, back } (back: get up by pushing the chair back, not forwards into the desk). */
+  sitAt(seat) {
+    this.mode = 'sit';
+    this.sitting = seat;
+    this.vel.set(0, 0, 0);
+    this.speed = 0;
+    this.pos.set(seat.wx, seat.y, seat.wz);
+    this.heading = seat.rot;
+    this.sync();
+  }
+
+  stand() {
+    if (this.mode !== 'sit') return;
+    const k = this.sitting?.back ? -0.7 : 0.6;
+    this.mode = 'walk';
+    this.sitting = null;
+    this.sitLock = this.studyPose = false;
+    this.pos.x += Math.sin(this.heading) * k;
+    this.pos.z += Math.cos(this.heading) * k;
+  }
+
   update(dt, input, camYaw) {
     const w = this.world;
     // stumbling: no say in where you go for a moment (stumbleT runs on below zero: a short grace before the next one)
@@ -72,15 +94,12 @@ export class Player {
     const ax = stun ? { x: 0, z: 0 } : input.axis();
     const moving = Math.hypot(ax.x, ax.z) > 0.05;
     if (this.mode === 'sit') {
-      if (moving || input.hit('Space')) {
-        this.mode = 'walk';
-        this.sitting = null;
-        this.pos.x += Math.sin(this.heading) * 0.6;
-        this.pos.z += Math.cos(this.heading) * 0.6;
-      } else {
+      // (sitLock: a focus session is running, and a stray key shouldn't end it)
+      if ((moving || input.hit('Space')) && !this.sitLock) this.stand();
+      else {
         this.speed = 0;
         this.sync();
-        this.char.animate(dt, { speed: 0, mode: 'sit' });
+        this.char.animate(dt, { speed: 0, mode: 'sit', study: this.studyPose });
         return;
       }
     }

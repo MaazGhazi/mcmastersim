@@ -705,17 +705,20 @@ export class Character {
       hipY = -0.47;
       const br = Math.sin(this.t * 1.6) * 0.015;
       R('hips', 0, 0, 0);
-      R('spine', -0.08 + br, 0, 0);
-      R('chest', 0.04, 0, 0);
-      R('neck', 0.05, Math.sin(this.t * 0.25) * 0.4, 0);
-      R('head', 0, 0, 0);
+      // studying: leaning in over a laptop, hands on the keys, now and then a look up
+      const st = state.study ? 1 : 0;
+      const up = st ? Math.max(0, Math.sin(this.t * 0.17 + this.phase) - 0.9) * 4 : 0;
+      R('spine', st ? 0.13 + br : -0.08 + br, 0, 0);
+      R('chest', st ? 0.07 : 0.04, 0, 0);
+      R('neck', st ? 0.24 - up * 0.3 : 0.05, Math.sin(this.t * 0.25) * (st ? 0.06 + up * 0.5 : 0.4), 0);
+      R('head', st ? 0.1 - up * 0.1 : 0, 0, 0);
       for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
         R('thigh' + side, -1.52, 0, 0.06 * s);
         R('shin' + side, 1.5, 0, 0);
         R('foot' + side, 0, 0, 0);
-        R('arm' + side, -0.4, 0, 0.12 * s);
-        R('fore' + side, -0.95, 0, 0);
-        R('hand' + side, 0, 0, 0);
+        R('arm' + side, st ? -0.52 : -0.4, 0, (st ? 0.05 : 0.12) * s);
+        R('fore' + side, st ? -1.2 + Math.sin(this.t * 9 + s * 1.7) * 0.025 : -0.95, st ? 0.22 * s : 0, 0);
+        R('hand' + side, st ? 0.12 : 0, 0, 0);
         R('shoulder' + side, 0, 0, 0);
       }
     } else if (mode === 'swim') {

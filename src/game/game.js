@@ -7,7 +7,7 @@ import { DEFAULT_LOOK } from '../player/character.js';
 import { Player } from '../player/player.js';
 import { U } from '../render/shaders.js';
 import { PostFX } from '../render/post.js';
-import { Sky } from '../render/sky.js';
+import { Sky, sunDirection } from '../render/sky.js';
 import { StudentCard } from '../ui/card.js';
 import { h, put } from '../ui/dom.js';
 import { Feedback } from '../ui/feedback.js';
@@ -17,6 +17,7 @@ import { MapView } from '../ui/mapView.js';
 import { Menus } from '../ui/menus.js';
 import { MissionsView } from '../ui/missions.js';
 import { PassportView } from '../ui/passport.js';
+import { StudyPanel } from '../ui/study.js';
 import { TitleScreen } from '../ui/title.js';
 import { TouchControls } from '../ui/touch.js';
 import { clamp, flatCentroid, pointInFlatRing } from '../util/math.js';
@@ -24,12 +25,14 @@ import { ALUMNI } from '../data/alumni.js';
 import { Alumni } from '../world/alumni.js';
 import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
+import { THODE, ThodeInterior } from '../world/thode.js';
 import { loadWorldData, World } from '../world/World.js';
 import { Input } from './input.js';
 import { Missions } from './missions.js';
 import { Multiplayer } from './multiplayer.js';
 import { loadSave, writeSave } from './save.js';
 import { countPlay, fetchStats } from './stats.js';
+import { Study } from './study.js';
 import { Snowballs } from './snowballs.js';
 
 const SEASON_DAY = [252, 292, 20];
@@ -99,7 +102,9 @@ export class Game {
     this.scene.add(this.life.group);
     this.alumni = new Alumni(w, this.life, ALUMNI);
     this.scene.add(this.alumni.group);
-    this.player.extraCollide = (pos) => (this.life.collide(pos), this.alumni.collide(pos));
+    this.player.extraCollide = (pos) => this.inside || (this.life.collide(pos), this.alumni.collide(pos));
+    this.inside = null; // the building interior we're in (Thode), when we are
+    this.thodeDoor = this.findThodeDoor();
     this.others = new Multiplayer(this);
     this.snowballs = new Snowballs(this);
     this.rig = new CameraRig(this.camera, w);
@@ -121,6 +126,8 @@ export class Game {
     this.ui.appendChild(this.infoEl);
     this.ui.appendChild(this.title.el); // keep the title on top
     this.ui.appendChild(this.fade);
+    this.study = new Study(this);
+    this.studyPanel = new StudyPanel(this.hud.el, this);
     this.setupPassport();
     this.missions = new Missions(this);
     this.missionsView = new MissionsView(this.ui, this);
@@ -172,6 +179,72 @@ export class Game {
     const p = best || want;
     this.towerPos = { x: tx, z: tz };
     return { x: p.x, z: p.z, heading: Math.atan2(tx - p.x, tz - p.z) };
+  }
+
+  // ------------------------------------------------------------------------------------------------ inside Thode
+  /** Thode's front doors on the map (in its east face), which is where you walk in. */
+  findThodeDoor() {
+    const w = this.world, b = w.buildings.find((x) => x.name === THODE);
+    const e = b && (w.data.entrances || []).find((d) => d[5] === b.index);
+    if (!e || e[2] < 0.7) return null; // the room is laid out for doors that face east
+    return { x: e[0], z: e[1], nx: e[2], nz: e[3] };
+  }
+
+  async enterThode() {
+    const d = this.thodeDoor, p = this.player;
+    if (!d || this.inside || this.switching || this.state !== 'play') return;
+    this.switching = true;
+    this.fade.style.opacity = '1';
+    await new Promise((r) => setTimeout(r, 260));
+    try {
+      this.thode ||= new ThodeInterior(this, d, this.world.groundHeight(d.x + d.nx * 1.5, d.z + d.nz * 1.5)); // built the first time you walk in
+    } catch (e) {
+      console.error(e);
+      this.fade.style.opacity = '0';
+      this.switching = false;
+      return this.hud.toast('Thode’s doors are stuck. Try again in a bit.');
+    }
+    const t = (this.inside = this.thode), s = t.spawn();
+    t.setQuality(this.save.settings.quality);
+    t.scene.add(p.object);
+    p.world = this.rig.world = t.physics;
+    p.place(s.x, s.z, s.heading);
+    this.rig.dist = Math.min(this.rig.dist, 4.6);
+    this.rig.snapBehind(s.heading);
+    this.rig.smoothTarget.set(0, 0, 0);
+    this.hideInfo();
+    this.others.since = 1;
+    this.timers.where = 0;
+    this.fade.style.opacity = '0';
+    this.switching = false;
+  }
+
+  /** Back to the campus, straight away. outside: stand in front of Thode's doors (otherwise the caller puts you somewhere). */
+  leaveInterior(outside = true) {
+    if (!this.inside) return;
+    const d = this.thodeDoor, p = this.player;
+    this.study.leave();
+    this.inside = null;
+    this.scene.add(p.object);
+    p.world = this.rig.world = this.world;
+    this.others.since = 1;
+    this.timers.where = 0;
+    if (!outside) return;
+    const h = Math.atan2(d.nx, d.nz);
+    p.place(d.x + d.nx * 1.4, d.z + d.nz * 1.4, h);
+    this.rig.snapBehind(h);
+    this.rig.smoothTarget.set(0, 0, 0);
+    this.world.update(0, p.pos, this.camera.position);
+  }
+
+  async exitThode() {
+    if (!this.inside || this.switching) return;
+    this.switching = true;
+    this.fade.style.opacity = '1';
+    await new Promise((r) => setTimeout(r, 260));
+    this.leaveInterior();
+    this.fade.style.opacity = '0';
+    this.switching = false;
   }
 
   // ------------------------------------------------------------------------------------------------ street view
@@ -282,6 +355,7 @@ export class Game {
       const x = (t.near[1] - d.origin.lon) * M_LON, z = -(t.near[0] - d.origin.lat) * M_LAT;
       return { at: () => ({ x, z }), test: (p) => Math.hypot(x - p.x, z - p.z) < t.r };
     }
+    if (t.study) return this.thodeDoor ? { at: () => this.thodeDoor, test: () => this.study.stats.sessions > 0 } : null;
     if (t.swim) return { at: () => null, test: () => this.player.mode === 'swim' };
     if (t.share) return w.props.shares.length ? { at: near(w.props.shares), test: () => this.player.mode === 'bike' } : null;
     if (t.bench) return w.props.benches.length ? { at: near(w.props.benches), test: () => this.player.mode === 'sit' } : null;
@@ -378,6 +452,7 @@ export class Game {
     this.missions?.onTeleport();
     this.fade.style.opacity = '1';
     await new Promise((r) => setTimeout(r, 260));
+    this.leaveInterior(false);
     this.player.place(x, z, heading ?? this.player.heading);
     this.rig.snapBehind(this.player.heading);
     this.rig.smoothTarget.set(0, 0, 0);
@@ -433,6 +508,7 @@ export class Game {
 
   toTitle() {
     this.closePanels(true);
+    this.leaveInterior();
     this.state = 'title';
     this.hud.show(false);
     this.touch?.show(false);
@@ -547,8 +623,22 @@ export class Game {
     this.applySettings();
   }
 
+  /**
+   * The daylight hours for a season, [first, last] on the clock: from when the sun is properly up to when it gets low.
+   * There is no night any more (players didn't like the dark): the evening's golden light rolls straight over to morning.
+   */
+  dayWindow(season = this.save.settings.season) {
+    const W = (this._dayWin ||= {});
+    if (W[season]) return W[season];
+    const v = new THREE.Vector3(), low = Math.sin((5 * Math.PI) / 180), off = season === 2 ? 1 : 0;
+    let a = null, b = null;
+    for (let h = 3; h < 23; h += 0.05) if (sunDirection(h + off, SEASON_DAY[season], v).y >= low) (a ??= h), (b = h);
+    return (W[season] = [a ?? 8, b ?? 17]);
+  }
+
   setHours(hh) {
-    this.hours = ((hh % 24) + 24) % 24;
+    const [a, b] = this.dayWindow();
+    this.hours = clamp(((hh % 24) + 24) % 24, a, b);
   }
 
   applySettings() {
@@ -571,6 +661,7 @@ export class Game {
     this.post.enabled = q !== 'low';
     U.uWinDetail.value = q === 'low' ? 0 : 1;
     this.post.setMSAA(q === 'high');
+    this.thode?.setQuality(q);
     const size = q === 'high' ? 4096 : 2048;
     if (this.sky.sun.shadow.mapSize.x !== size) {
       this.sky.sun.shadow.mapSize.set(size, size);
@@ -603,7 +694,14 @@ export class Game {
     const consider = (d, it) => {
       if (d < bd) (bd = d), (best = it);
     };
+    if (this.inside) {
+      // in the library: seats, the way out (and nothing at all while a focus timer runs: the card has the button)
+      if (this.player.mode === 'sit') return this.study.focusing ? null : { type: 'stand', text: 'Stand up' };
+      return this.inside.interaction(p);
+    }
     if (this.player.mode === 'sit') return { type: 'stand', text: 'Stand up' };
+    const td = this.thodeDoor;
+    if (td && this.player.mode !== 'swim' && Math.hypot(td.x + td.nx * 0.8 - p.x, td.z + td.nz * 0.8 - p.z) < 3.4) consider(-1, { type: 'enter', text: 'Go inside Thode Library' });
     if (this.player.mode !== 'swim') {
       for (const b of w.props.benches) {
         const d = Math.hypot(b.x - p.x, b.z - p.z);
@@ -635,9 +733,12 @@ export class Game {
     if (!it) return;
     if (it.type === 'bench') this.player.sit(it.bench);
     else if (it.type === 'stand') {
-      this.player.mode = 'walk';
-      this.player.sitting = null;
-    } else if (it.type === 'share') {
+      if (this.study.seat) this.study.stand();
+      else this.player.stand();
+    } else if (it.type === 'enter') this.enterThode();
+    else if (it.type === 'leave') this.exitThode();
+    else if (it.type === 'seat') this.study.sit(it.seat);
+    else if (it.type === 'share') {
       this.player.toggleBike();
     } else if (it.type === 'info') {
       if (!this.infoEl.classList.contains('hidden') && this.infoAnchor === it.info.anchor) this.hideInfo();
@@ -648,6 +749,9 @@ export class Game {
   // ------------------------------------------------------------------------------------------------ frame
   frame() {
     const now = performance.now();
+    // with a focus timer running the game is only company: draw at half speed and keep the laptop cool
+    const easy = !!this.study?.focusing && this.state === 'play';
+    if (easy && now - this.lastT < 30) return;
     const dt = Math.min(0.05, (now - this.lastT) / 1000);
     this.lastT = now;
     U.uTime.value += dt;
@@ -655,6 +759,8 @@ export class Game {
     const inp = this.input;
 
     if (this.state === 'play' || this.state === 'title') this.hours = (this.hours + (dt * s.timeSpeed) / 60) % 24;
+    const [dawn, dusk] = this.dayWindow();
+    if (this.hours < dawn || this.hours > dusk) this.hours = dawn; // no night: on to the next morning
 
     // keys
     if (inp.hit('Escape')) {
@@ -670,10 +776,10 @@ export class Game {
     if (this.state === 'play') {
       if (inp.hit('KeyM')) this.openMap();
       else if (inp.hit('KeyJ')) this.openPassport();
-      else if (inp.hit('KeyC')) this.openCard();
+      else if (inp.hit('KeyC') && !this.study.seat) this.openCard();
       else if (inp.hit('KeyQ')) this.openMissions();
       if (inp.hit('KeyR')) this.missions.retry();
-      if (inp.hit('KeyB')) {
+      if (inp.hit('KeyB') && !this.inside) {
         this.player.toggleBike();
       }
       if (inp.hit('KeyE')) this.interact();
@@ -712,16 +818,20 @@ export class Game {
       p.char.animate(dt, { speed: 0, mode: 'walk' });
       this.rig.update(dt, inp, p);
     } else {
-      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk' });
+      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk', study: p.studyPose });
       inp.takeLook();
       inp.takeWheel();
       this.rig.update(dt, inp, p);
     }
 
     const focus = this.state === 'title' ? this.rig.fly.center : p.pos;
-    this.world.update(dt, focus, this.camera.position);
-    this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
-    this.alumni.update(dt, p, this.camera);
+    const inside = this.inside;
+    this.study.update();
+    if (!inside) {
+      this.world.update(dt, focus, this.camera.position);
+      this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
+      this.alumni.update(dt, p, this.camera);
+    }
     this.others.update(dt);
     this.snowballs.update(dt);
     this.sky.day = SEASON_DAY[s.season];
@@ -729,8 +839,18 @@ export class Game {
 
     if (this.state === 'play' || this.state === 'map' || this.state === 'passport' || this.state === 'missions' || this.state === 'pause' || this.state === 'settings') this.updateHud(dt);
 
-    this.post.render(this.scene, this.camera);
-    if (this.autoQuality) this.adaptQuality(dt);
+    if (inside) {
+      // everyone at a desk with a focus timer on gets a laptop in front of them
+      const studying = this.study.focusing ? [this.study.seat] : [];
+      for (const r of this.others.remote.values()) {
+        const s = r.inside && r.mode === 'sit' && r.study?.kind === 'focus' && inside.seats[r.study.seat];
+        if (s && Math.hypot(r.to.x - s.wx, r.to.z - s.wz) < 0.6) studying.push(s);
+      }
+      inside.update(dt, studying);
+      this.renderer.toneMappingExposure = 1;
+    }
+    this.post.render(inside ? inside.scene : this.scene, this.camera);
+    if (this.autoQuality && !easy) this.adaptQuality(dt);
     inp.endFrame();
   }
 
@@ -750,6 +870,7 @@ export class Game {
           d = { ...d, title: info.title, sub: info.code || '' };
         }
         if (p.mode === 'swim') d = { title: 'Cootes Paradise', sub: '', kind: 'water', note: 'Swimming. Probably not recommended.' };
+        if (this.inside) d = { ...d, note: 'Inside, on the main floor' };
         this.hud.setWhere(d);
       }
       if ((T.interact -= dt) < 0) {
@@ -773,7 +894,8 @@ export class Game {
       }
     } else this.hud.setPrompt(null);
     this.hud.drawMinimap(this.minimapBitmap, w.bounds, p.pos.x, p.pos.z, this.rig.yaw, 1, this.passportMarkers().filter((m) => !m.got), this.others.positions(), this.missions.goal());
-    if (this.save.settings.labels && this.state === 'play') {
+    this.studyPanel.update(dt);
+    if (this.save.settings.labels && this.state === 'play' && !this.inside) {
       if ((T.labels -= dt) < 0) {
         T.labels = 0.25;
         this.labelItems = this.computeLabels();

@@ -27,6 +27,10 @@ function activityText(name, m) {
     const s = RACES.find((x) => x.id === id), n = Number(m.x);
     return s && Number.isInteger(n) && n >= 1 && n <= 30 && `${name} won ${s.title}, beating ${n} other${n > 1 ? 's' : ''}`;
   }
+  if (m.a === 'study') {
+    const n = Number(m.x);
+    return Number.isInteger(n) && n >= 5 && n <= 180 && `${name} started a ${n}-minute focus session in Thode`;
+  }
   if (m.a === 'challenge') return `${name} found today’s Golden Duck`;
   if (m.a === 'daily') return `${name} finished today’s daily missions`;
   return null;
@@ -198,7 +202,7 @@ function cleanLook(l) {
 const lookKey = (l) => JSON.stringify(l);
 
 // ------------------------------------------------------------------------------------------------ name tags, bubbles
-const TAG_STYLE = { plain: ['rgba(122, 0, 60, 0.88)', '#fff'], game: ['rgba(253, 191, 87, 0.95)', '#24000f'], it: ['rgba(224, 51, 47, 0.95)', '#fff'] };
+const TAG_STYLE = { plain: ['rgba(122, 0, 60, 0.88)', '#fff'], game: ['rgba(253, 191, 87, 0.95)', '#24000f'], it: ['rgba(224, 51, 47, 0.95)', '#fff'], study: ['rgba(24, 84, 70, 0.94)', '#fff'] };
 function nameTag(text, style = 'plain') {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -399,14 +403,17 @@ export class Multiplayer {
     this.refreshTags();
   }
 
-  /** Name tags show who is playing tag (gold) and who is IT (red). */
+  /** Name tags show who is playing tag (gold), who is IT (red), and who has a focus timer running in Thode (green, with the minutes left). */
   refreshTags() {
+    const now = performance.now();
     for (const r of this.remote.values()) {
-      const style = r.tagOn ? (r.it ? 'it' : 'game') : 'plain';
-      if (style === r.tagStyle) continue;
+      const style = r.tagOn ? (r.it ? 'it' : 'game') : r.study ? 'study' : 'plain';
+      const label = style !== 'study' ? r.name : `${r.name} · ${r.study.kind === 'break' ? 'break' : `${Math.max(1, Math.ceil((r.study.end - now) / 60000))} min`}`;
+      const key = style + label;
+      if (key === r.tagStyle) continue;
       freeSprite(r.tag);
-      r.tag = nameTag(r.name, style);
-      r.tagStyle = style;
+      r.tag = nameTag(label, style);
+      r.tagStyle = key;
       r.char.root.add(r.tag);
     }
   }
@@ -541,6 +548,14 @@ export class Multiplayer {
     r.tagOn = m.g === 1;
     if (!(r.itGrace > 0)) r.it = r.tagOn && m.it === 1;
     r.secs = num(m.t, 0, 1e6) ?? 0;
+    // inside Thode, and maybe with a focus timer running: [seconds left, length in minutes, seat, 0 focus / 1 break]
+    const wasIn = r.inside;
+    r.inside = m.in === 't';
+    if (r.inside !== wasIn) r.char.root.position.copy(r.to);
+    const sd = Array.isArray(m.sd) ? m.sd : null, left = sd && num(sd[0], 0, 4 * 3600);
+    const had = !!r.study;
+    r.study = left > 0 ? { end: performance.now() + left * 1000, mins: Math.round(num(sd[1], 1, 240) ?? 25), seat: Number.isInteger(sd[2]) ? sd[2] : -1, kind: sd[3] === 1 ? 'break' : 'focus' } : null;
+    if (had !== !!r.study) r.tagStyle = null;
     if (r.tagOn && !was.startsWith('true') && this.tag.on) hud.addChat({ note: true, text: `${r.name} joined tag` });
     if (`${r.tagOn}${r.it}` !== was || !r.tagStyle) this.refreshTags();
   }
@@ -549,7 +564,7 @@ export class Multiplayer {
     const char = new Character(look, { bike: true, detail: 0.8 });
     char.root.position.set(x, y, z);
     this.group.add(char.root);
-    const r = { char, tag: null, tagStyle: null, name: look.name, lookKey: lookKey(look), to: new THREE.Vector3(x, y, z), h: 0, mode: 'walk', speed: 0, seen: 0, tagOn: false, it: false, secs: 0 };
+    const r = { char, tag: null, tagStyle: null, name: look.name, lookKey: lookKey(look), to: new THREE.Vector3(x, y, z), h: 0, mode: 'walk', speed: 0, seen: 0, tagOn: false, it: false, secs: 0, inside: false, study: null };
     this.remote.set(id, r);
     this.game.hud?.addChat({ note: true, text: `${look.name} is on campus` });
     return r;
@@ -578,13 +593,22 @@ export class Multiplayer {
     this.chatT = Math.max(0, this.chatT - dt);
     if (this.myBubble && (this.myBubbleT -= dt) < 0) (freeSprite(this.myBubble), (this.myBubble = null));
     if (!this.net) return;
+    const here = this.game.inside || null, now = performance.now();
+    // the minutes left on the green name tags
+    if ((this.tagT = (this.tagT || 0) - dt) < 0) (this.tagT = 1), this.refreshTags();
     // others: glide towards where they last said they were
     for (const [id, r] of this.remote) {
       r.seen += dt;
-      if (r.seen > TIMEOUT) {
+      if (r.study && now > r.study.end + 4000) (r.study = null), (r.tagStyle = null);
+      // (someone mid-session whose tab has gone quiet in the background keeps their seat until their timer runs out)
+      if (r.seen > TIMEOUT && !(r.inside && r.study?.kind === 'focus')) {
         this.drop(id);
         continue;
       }
+      // people inside Thode are drawn in the library, and only for those who are in there too
+      const parent = r.inside && here ? here.scene : this.group;
+      if (r.char.root.parent !== parent) parent.add(r.char.root);
+      r.char.root.visible = r.inside === !!here;
       if (r.bubble && (r.bubbleT -= dt) < 0) (freeSprite(r.bubble), (r.bubble = null));
       const root = r.char.root;
       const far = root.position.distanceToSquared(r.to) > 30 * 30;
@@ -595,7 +619,7 @@ export class Multiplayer {
         root.position.z = damp(root.position.z, r.to.z, 9, dt);
       }
       root.rotation.y = dampAngle(root.rotation.y, r.h, 10, dt);
-      r.char.animate(dt, { speed: r.speed, mode: r.mode, turn: 0, vy: 0 });
+      if (root.visible) r.char.animate(dt, { speed: r.speed, mode: r.mode, turn: 0, vy: 0, study: !!(here && r.mode === 'sit' && r.study?.kind === 'focus' && here.seats[r.study.seat]?.desk) });
     }
     const g = this.game, p = g.player;
     if (g.state === 'title') return;
@@ -605,13 +629,24 @@ export class Multiplayer {
     // us: a few times a second while moving, once a second standing still
     const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
     const T = this.tag;
-    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${T.on},${T.it}`;
+    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${T.on},${T.it},${g.inside ? 1 : 0},${g.study?.session?.end || 0}`;
     this.since += dt;
     if (this.since < (state !== this.last ? 1 / SEND_HZ : 1 / IDLE_HZ)) return;
-    this.since = 0;
     this.last = state;
+    this.pulse();
+  }
+
+  /** Tell everyone where we are and what we're doing, now. (Also called from the study timer while the tab is in the background.) */
+  pulse() {
+    const g = this.game, p = g.player, T = this.tag;
+    if (!this.net || g.state === 'title' || g.state === 'loading') return;
+    this.since = 0;
+    const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
     const msg = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], h: +p.heading.toFixed(3), m: mode, s: +p.speed.toFixed(1) };
     if (T.on) (msg.g = 1), (msg.it = T.it ? 1 : 0), (msg.t = Math.round(T.secs));
+    if (g.inside) msg.in = 't';
+    const sd = g.study?.wire();
+    if (sd) msg.sd = sd;
     if (this.seq++ % LOOK_EVERY === 0) msg.l = p.char.look;
     this.net.publish(this.topic, JSON.stringify(msg));
   }

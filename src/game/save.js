@@ -12,6 +12,7 @@ const DEFAULTS = {
     labels: true,
   },
   hours: 16.5,
+  study: { mins: 0, sessions: 0, days: {}, len: 25 }, // focus sessions in Thode: minutes in all, sessions finished, minutes per day
 };
 
 export function loadSave() {

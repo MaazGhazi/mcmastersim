@@ -57,7 +57,8 @@ export class Menus {
     const g = this.game, s = g.save.settings;
     const seg = (opts, cur, fn) => h('div', { class: 'seg', role: 'group' }, opts.map(([v, label]) => h('button', { 'aria-pressed': String(v === cur), onclick: () => (fn(v), this.renderSettings()) }, label)));
     const timeOut = h('output', {}, formatTime(g.hours));
-    const time = h('input', { type: 'range', min: 0, max: 23.99, step: 0.05, value: g.hours, 'aria-label': 'Time of day' });
+    const [dawn, dusk] = g.dayWindow(); // daylight only: there's no night
+    const time = h('input', { type: 'range', min: dawn.toFixed(2), max: dusk.toFixed(2), step: 0.05, value: g.hours, 'aria-label': 'Time of day' });
     time.addEventListener('input', () => {
       g.setHours(parseFloat(time.value));
       timeOut.textContent = formatTime(g.hours);
