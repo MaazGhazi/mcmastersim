@@ -24,11 +24,24 @@ async function call(init) {
 
 export const fetchStats = () => call();
 
+function browserId(s) {
+  if (!/^[a-z0-9]{12,32}$/.test(s.id || '')) s.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => (b % 36).toString(36)).join('');
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {}
+  return s.id;
+}
+
+/** This browser found today's Golden Duck. Returns fresh totals (with `found`), or null. */
+export function countFound() {
+  return call({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: browserId(load()), found: true }) });
+}
+
 /** Count this browser as having played today (once a day). Returns fresh totals, or null. */
 export async function countPlay() {
   const s = load();
   if (s.day === day()) return null;
-  if (!/^[a-z0-9]{12,32}$/.test(s.id || '')) s.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => (b % 36).toString(36)).join('');
+  browserId(s);
   const out = await call({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: s.id }) });
   if (out) {
     s.day = day();

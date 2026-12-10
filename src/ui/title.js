@@ -11,6 +11,9 @@ export class TitleScreen {
     this.menu = h('nav', { class: 'plate-menu hidden' });
     this.stats = h('div', { class: 'plate-stats hidden', 'aria-live': 'polite' });
     this.triviaText = h('span');
+    this.chText = h('div', { class: 'tx' });
+    this.chSub = h('div', { class: 'sub' });
+    this.challenge = h('button', { class: 'title-challenge hidden', onclick: () => this.game.state === 'title' && game.play() }, h('span', { class: 'hd' }, 'Daily challenge'), h('div', {}, this.chText, this.chSub), h('span', { class: 'go' }, 'Play'));
     this.el = h(
       'div',
       { id: 'title', class: 'loading' },
@@ -22,6 +25,7 @@ export class TitleScreen {
         this.menu,
         this.stats,
       ),
+      this.challenge,
       h('div', { class: 'title-trivia' }, h('strong', {}, 'Did you know?'), this.triviaText),
       h('div', { class: 'fineprint' }, 'Unofficial fan project, not affiliated with McMaster University.', h('br'), 'Map data © ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap contributors'), '. Elevation: AWS Terrain Tiles.'),
     );
@@ -46,6 +50,13 @@ export class TitleScreen {
     const show = st?.total >= 20;
     this.stats.textContent = show ? `${f(st.total)} Marauders in the game so far` : '';
     this.stats.classList.toggle('hidden', !show);
+  }
+
+  /** Today's Golden Duck, at the very top of the title screen. */
+  setChallenge(text, sub) {
+    this.chText.textContent = text;
+    this.chSub.textContent = sub || '';
+    this.challenge.classList.toggle('hidden', !text || this.el.classList.contains('loading'));
   }
 
   fail(msg) {

@@ -1,7 +1,8 @@
 // Visitor totals for the title screen: how many people played today, and how many have ever visited.
 // Each browser sends a random id at most once a day; Redis HyperLogLogs count distinct ids, so nothing personal is kept.
 // GET  /api/stats            -> { today, total }
-// POST /api/stats { id }     -> counts this browser, then { today, total }
+// POST /api/stats { id }     -> counts this browser, then { today, total, found }
+// POST /api/stats { id, found: true } -> this browser found today's Golden Duck
 import { createHash } from 'node:crypto';
 
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -20,7 +21,9 @@ async function redis(cmds) {
 
 export default async function handler(req, res) {
   if (!URL_ || !TOKEN) return res.status(503).json({ error: 'not configured' });
-  const kd = `mcsim:played:${day()}`, ka = 'mcsim:visited';
+  const kd = `mcsim:played:${day()}`, ka = 'mcsim:visited', kf = `mcsim:found:${day()}`;
+  const reply = ([today, total, found]) => ({ today, total: total + TOTAL_BASE, found });
+  const counts = [['PFCOUNT', kd], ['PFCOUNT', ka], ['PFCOUNT', kf]];
   try {
     if (req.method === 'POST') {
       let body = req.body;
@@ -38,17 +41,15 @@ export default async function handler(req, res) {
       const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
       const kr = `mcsim:rl:${createHash('sha256').update(`mcsim:${ip}`).digest('hex').slice(0, 24)}`;
       const [n] = await redis([['INCR', kr], ['EXPIRE', kr, 3600, 'NX']]);
-      if (n > 20) {
-        const [today, total] = await redis([['PFCOUNT', kd], ['PFCOUNT', ka]]);
-        return res.status(200).json({ today, total: total + TOTAL_BASE });
-      }
-      const out = await redis([['PFADD', kd, id], ['EXPIRE', kd, 60 * 60 * 24 * 3], ['PFADD', ka, id], ['PFCOUNT', kd], ['PFCOUNT', ka]]);
-      return res.status(200).json({ today: out[3], total: out[4] + TOTAL_BASE });
+      if (n > 20) return res.status(200).json(reply(await redis(counts)));
+      const add = body.found === true ? [['PFADD', kf, id], ['EXPIRE', kf, 60 * 60 * 24 * 3]] : [['PFADD', kd, id], ['EXPIRE', kd, 60 * 60 * 24 * 3], ['PFADD', ka, id]];
+      const out = await redis([...add, ...counts]);
+      return res.status(200).json(reply(out.slice(add.length)));
     }
     if (req.method !== 'GET') return res.status(405).json({ error: 'method' });
-    const [today, total] = await redis([['PFCOUNT', kd], ['PFCOUNT', ka]]);
+    const out = await redis(counts);
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
-    return res.status(200).json({ today, total: total + TOTAL_BASE });
+    return res.status(200).json(reply(out));
   } catch {
     return res.status(502).json({ error: 'unavailable' });
   }

@@ -23,6 +23,11 @@ function activityText(name, m) {
     const s = ALUMNI.find((x) => x.id === id);
     return s && `${name} just met ${s.name}`;
   }
+  if (m.a === 'racewin') {
+    const s = RACES.find((x) => x.id === id), n = Number(m.x);
+    return s && Number.isInteger(n) && n >= 1 && n <= 30 && `${name} won ${s.title}, beating ${n} other${n > 1 ? 's' : ''}`;
+  }
+  if (m.a === 'challenge') return `${name} found today’s Golden Duck`;
   if (m.a === 'daily') return `${name} finished today’s daily missions`;
   return null;
 }
@@ -351,6 +356,18 @@ export class Multiplayer {
     return this.remote.size >= MAX_REMOTE;
   }
 
+  /** A group-race message (see Missions: open, join, fin, dnf), with our name on it. */
+  /** A small message to everyone in the room (snowballs, pushes, stumbles). */
+  send(m) {
+    if (!this.net) return;
+    this.net.publish(this.topic, JSON.stringify(m));
+  }
+
+  sendRace(m) {
+    if (!this.net) return;
+    this.net.publish(this.topic, JSON.stringify({ ...m, n: this.game.player.char.look.name }));
+  }
+
   /** How many real people are here, counting us. */
   get people() {
     return this.online ? this.remote.size + 1 : 0;
@@ -471,6 +488,13 @@ export class Multiplayer {
       r.bubbleT = 6;
       return;
     }
+    // snowballs and shoving
+    const sb = this.game.snowballs;
+    if (m.sb) return sb?.onBall(id, m.sb);
+    if (typeof m.push === 'string') return m.push === this.id && sb?.onPush(id, r, m.d);
+    if (m.st) return sb?.onStumble(id, r, m);
+    // a group race: someone opened one, joined, finished or dropped out
+    if (typeof m.rc === 'string') return this.game.missions?.onRaceMsg(id, r?.name ?? cleanName(m.n), m);
     // someone did something worth hearing about (at most one every few seconds each)
     if (typeof m.a === 'string') {
       const now = performance.now(), key = `a:${id}`;

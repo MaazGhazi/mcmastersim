@@ -40,6 +40,15 @@ export class Player {
     this.sync();
   }
 
+  /** Knocked by a snowball or a shove: lurch that way and lose control for a moment. Off the bike if you were on one. */
+  stumble(dx, dz, power) {
+    if (this.mode === 'bike') (this.mode = 'walk'), (this.speed = 0);
+    this.vel.x = dx * power;
+    this.vel.z = dz * power;
+    if (this.grounded) this.vel.y = 1.6;
+    this.stumbleT = 0.75;
+  }
+
   toggleBike() {
     if (this.mode === 'swim' || this.mode === 'sit') return false;
     this.mode = this.mode === 'bike' ? 'walk' : 'bike';
@@ -57,7 +66,10 @@ export class Player {
 
   update(dt, input, camYaw) {
     const w = this.world;
-    const ax = input.axis();
+    // stumbling: no say in where you go for a moment (stumbleT runs on below zero: a short grace before the next one)
+    this.stumbleT = (this.stumbleT ?? -9) - dt;
+    const stun = this.stumbleT > 0;
+    const ax = stun ? { x: 0, z: 0 } : input.axis();
     const moving = Math.hypot(ax.x, ax.z) > 0.05;
     if (this.mode === 'sit') {
       if (moving || input.hit('Space')) {
@@ -108,7 +120,7 @@ export class Player {
       this.vel.x = Math.sin(this.heading) * this.speed;
       this.vel.z = Math.cos(this.heading) * this.speed;
     } else {
-      const accel = this.grounded || this.mode === 'swim' ? 14 : 3;
+      const accel = stun ? 2.5 : this.grounded || this.mode === 'swim' ? 14 : 3;
       const tvx = wx * target, tvz = wz * target;
       this.vel.x = damp(this.vel.x, tvx, accel * 0.6, dt);
       this.vel.z = damp(this.vel.z, tvz, accel * 0.6, dt);
@@ -126,7 +138,9 @@ export class Player {
       this.vel.y = 0;
       this.grounded = false;
     } else {
-      if (this.grounded && input.hit('Space') && this.mode === 'walk') {
+      if (stun) {
+        /* can't jump while you're stumbling */
+      } else if (this.grounded && input.hit('Space') && this.mode === 'walk') {
         this.vel.y = JUMP;
         this.grounded = false;
       } else if (this.grounded && input.hit('Space') && this.mode === 'bike' && this.speed > 2) {

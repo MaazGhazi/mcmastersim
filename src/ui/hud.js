@@ -35,7 +35,7 @@ export class HUD {
     this.minimap = h('button', { class: 'minimap', title: 'Open the campus map (M)', 'aria-label': 'Open the campus map', onclick: () => game.openMap() }, this.mapCanvas, (this.north = h('div', { class: 'north' }, 'N')));
 
     const key = (k, t) => h('div', {}, h('kbd', { class: 'k' }, k), t);
-    this.keys = h('div', { class: 'keys' }, key('W A S D', 'Walk'), key('Shift', 'Sprint'), key('Space', 'Jump'), key('Drag', 'Look around'), key('B', 'Bike'), key('E', 'Interact'), key('M', 'Map'), key('J', 'Passport'), key('Q', 'Missions'), key('V', 'First person'), key('Enter', 'Chat'), key('G', 'Play tag'), key('Esc', 'Menu'), key('H', 'Hide these tips'));
+    this.keys = h('div', { class: 'keys' }, key('W A S D', 'Walk'), key('Shift', 'Sprint'), key('Space', 'Jump'), key('Drag', 'Look around'), key('B', 'Bike'), key('E', 'Interact'), key('M', 'Map'), key('J', 'Passport'), key('Q', 'Missions'), key('V', 'First person'), key('Enter', 'Chat'), key('G', 'Play tag'), key('F', 'Snowball'), key('X', 'Push'), key('Esc', 'Menu'), key('H', 'Hide these tips'));
 
     this.promptText = h('span');
     this.prompt = h('div', { class: 'prompt off' }, h('kbd', { class: 'k' }, 'E'), this.promptText);
@@ -56,7 +56,20 @@ export class HUD {
     });
     this.chatInput.addEventListener('blur', () => this.closeChat());
     this.board = h('div', { class: 'tagboard off', 'aria-live': 'polite' });
-    this.el.append(this.labels, this.where, this.tracker, this.countdown, this.chips, this.minimap, this.keys, this.chat, this.board, this.prompt, this.toasts);
+    // group races: the invite when someone starts one, and the results board
+    this.raceBoard = h('div', { class: 'tagboard raceboard off', 'aria-live': 'polite' });
+    this.inviteText = h('div', { class: 'tx' });
+    this.inviteSub = h('div', { class: 'sub' });
+    this.inviteJoin = h('button', { class: 'btn gold' }, 'Join ', h('kbd', {}, 'Y'));
+    this.inviteIgnore = h('button', { class: 'btn quiet' }, 'Ignore');
+    this.inviteMute = h('button', { class: 'mute', title: 'Stop getting race invites' }, 'Turn off invites');
+    this.invite = h('div', { class: 'invite off', role: 'status', 'aria-label': 'Race invite' }, h('div', {}, this.inviteText, this.inviteSub, this.inviteMute), this.inviteJoin, this.inviteIgnore);
+    // today's challenge, top and centre
+    this.chText = h('div', { class: 'tx' });
+    this.chSub = h('div', { class: 'sub' });
+    this.challenge = h('div', { class: 'challenge off', role: 'status' }, h('div', { class: 'hd' }, 'Daily challenge'), this.chText, this.chSub);
+    this.el.append(this.challenge);
+    this.el.append(this.labels, this.where, this.tracker, this.countdown, this.chips, this.minimap, this.keys, this.chat, this.board, this.raceBoard, this.invite, this.prompt, this.toasts);
 
     this.lastWhere = '';
     this.tagPool = [];
@@ -169,6 +182,37 @@ export class HUD {
   }
 
   /** Big centre text for a race start ('3', '2', '1', 'GO!'), null to clear. */
+  /** Someone started a race: Join (Y) or Ignore. Null hides it. */
+  setChallenge(v) {
+    if (!v) return this.challenge.classList.add('off');
+    this.chText.textContent = v.text;
+    this.chSub.textContent = v.sub || '';
+    this.challenge.classList.toggle('done', !!v.done);
+    this.challenge.classList.toggle('hot', !!v.hot);
+    this.challenge.classList.remove('off');
+  }
+
+  setInvite(v) {
+    if (!v) return this.invite.classList.add('off');
+    this.inviteText.textContent = v.text;
+    this.inviteSub.textContent = v.sub;
+    this.inviteJoin.onclick = v.onJoin;
+    this.inviteIgnore.onclick = v.onIgnore;
+    this.inviteMute.onclick = v.onMute;
+    this.invite.classList.remove('off');
+  }
+
+  /** Group race results: { title, rows: [{ pos, name, time, me }], foot }. Null hides it. */
+  setRaceBoard(b) {
+    if (!b) return this.raceBoard.classList.add('off');
+    this.raceBoard.classList.remove('off');
+    this.raceBoard.replaceChildren(
+      h('div', { class: 'head' }, `Race · ${b.title}`),
+      ...b.rows.map((r) => h('div', { class: 'row' + (r.me ? ' me' : '') }, h('span', {}, h('span', { class: 'pos' }, r.pos), r.name), h('span', {}, r.time))),
+      h('div', { class: 'foot' }, b.foot),
+    );
+  }
+
   /** The all-time player count (from the server). */
   setTotal(st) {
     const show = st?.total >= 20;

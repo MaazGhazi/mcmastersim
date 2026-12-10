@@ -10,6 +10,7 @@ import { PostFX } from '../render/post.js';
 import { Sky } from '../render/sky.js';
 import { StudentCard } from '../ui/card.js';
 import { h, put } from '../ui/dom.js';
+import { Feedback } from '../ui/feedback.js';
 import { HUD } from '../ui/hud.js';
 import { MapRenderer } from '../ui/mapRender.js';
 import { MapView } from '../ui/mapView.js';
@@ -29,6 +30,7 @@ import { Missions } from './missions.js';
 import { Multiplayer } from './multiplayer.js';
 import { loadSave, writeSave } from './save.js';
 import { countPlay, fetchStats } from './stats.js';
+import { Snowballs } from './snowballs.js';
 
 const SEASON_DAY = [252, 292, 20];
 
@@ -56,6 +58,7 @@ export class Game {
 
     this.input = new Input(canvas);
     this.title = new TitleScreen(ui, this);
+    this.feedback = new Feedback(ui, this);
     this.fade = h('div', { style: { position: 'absolute', inset: '0', background: '#160610', opacity: '0', pointerEvents: 'none', transition: 'opacity .25s' } });
     ui.appendChild(this.fade);
   }
@@ -98,6 +101,7 @@ export class Game {
     this.scene.add(this.alumni.group);
     this.player.extraCollide = (pos) => (this.life.collide(pos), this.alumni.collide(pos));
     this.others = new Multiplayer(this);
+    this.snowballs = new Snowballs(this);
     this.rig = new CameraRig(this.camera, w);
     const spawn = this.spawnPoint();
     this.scene.add(buildBillboards(w, spawn));
@@ -128,6 +132,7 @@ export class Game {
     this.title.progress(1, 'Ready');
     this.state = 'title';
     this.title.ready(!!this.save.look);
+    this.missions.renderChallenge();
     fetchStats().then((st) => st && this.showStats(st));
     this.lastT = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -238,7 +243,20 @@ export class Game {
     if (t.building) {
       const b = w.named.find((x) => x.name === t.building);
       if (!b) return null;
-      return { at: () => ({ x: b.cx, z: b.cz }), test: (p) => w.buildingAt(p.x, p.z, 7) === b };
+      const test = (p) => w.buildingAt(p.x, p.z, 7) === b;
+      // the centre of an L- or U-shaped building can fall outside it: then mark the nearest bit of its outline instead
+      let spot = { x: b.cx, z: b.cz };
+      if (!test(spot)) {
+        let bd = Infinity;
+        const o = b.o;
+        for (let k = 0; k < o.length; k += 2) {
+          const j = (k + 2) % o.length, ax = o[k], az = o[k + 1], dx = o[j] - ax, dz = o[j + 1] - az, l2 = dx * dx + dz * dz;
+          const t = l2 > 0 ? clamp(((b.cx - ax) * dx + (b.cz - az) * dz) / l2, 0, 1) : 0;
+          const q = { x: ax + t * dx, z: az + t * dz }, d = Math.hypot(q.x - b.cx, q.z - b.cz);
+          if (d < bd && test(q)) (bd = d), (spot = q);
+        }
+      }
+      return { at: () => spot, test };
     }
     if (t.poi) {
       const ps = d.pois.filter((x) => x.n === t.poi);
@@ -410,6 +428,7 @@ export class Game {
   showStats(st) {
     this.title.setStats(st);
     this.hud.setTotal(st);
+    if (Number.isFinite(st.found)) (this.missions.foundToday = st.found), this.missions.renderChallenge();
   }
 
   toTitle() {
@@ -667,6 +686,7 @@ export class Game {
         });
       }
       if (inp.hit('KeyG')) this.others.toggleTag();
+      if (inp.hit('KeyY')) this.missions.acceptInvite();
       if (inp.hit('KeyV')) {
         this.rig.mode = this.rig.mode === 'first' ? 'third' : 'first';
         if (this.rig.mode === 'third') this.rig.dist = Math.max(this.rig.dist, 4);
@@ -703,6 +723,7 @@ export class Game {
     this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
     this.alumni.update(dt, p, this.camera);
     this.others.update(dt);
+    this.snowballs.update(dt);
     this.sky.day = SEASON_DAY[s.season];
     this.sky.update(s.season === 2 ? this.hours + 1 : this.hours, this.camera, focus);
 

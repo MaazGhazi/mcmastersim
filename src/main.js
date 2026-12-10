@@ -1,5 +1,6 @@
 import './ui/ui.css';
 import { Game } from './game/game.js';
+import { watchForUpdates } from './ui/update.js';
 
 const canvas = document.getElementById('scene');
 const ui = document.getElementById('ui');
@@ -18,4 +19,5 @@ if (!supported()) {
 } else {
   const game = new Game({ canvas, ui });
   game.boot();
+  watchForUpdates(ui);
 }

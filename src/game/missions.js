@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { DAILY_BUILDINGS, DAILY_POOL, DAILY_SPOTS, HUNTS, RACES, STORY } from '../data/missions.js';
 import { writeSave } from './save.js';
+import { countFound } from './stats.js';
 
 const RUN = 8.8, BIKE = 16;
+// group races: how long others get to join before the 3-2-1, and how long results stay up
+const LOBBY = 10, BOARD_SECS = 45;
+// after you ignore a race invite, no more for this long (seconds); half that if you just let one run out
+const SNOOZE = 600;
+const KEY = /^[a-z0-9]{6,12}$/;
+const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 
 /** Story missions, races, scavenger hunts and the daily three. One story/race/hunt is active at a time; dailies always count. */
 export class Missions {
@@ -37,6 +44,85 @@ export class Missions {
     }).filter(Boolean);
     this.hunts = HUNTS.map((hn) => ({ ...hn, spots: this.huntSpots(hn) })).filter((hn) => hn.spots.length >= 3);
     this.ensureDaily();
+    this.setupChallenge();
+  }
+
+  // ------------------------------------------------------------------------------------------------ daily challenge
+  /**
+   * Today's challenge: one Golden Duck hidden on a footpath near a building, the same spot for everyone (picked from the
+   * date). No map marker: the banner at the top says which building it's near and how warm you are.
+   */
+  setupChallenge() {
+    const key = today(), w = this.game.world;
+    if (this.challenge?.date === key) return;
+    if (this.challenge) this.group.remove(this.challenge.mesh);
+    if (this.data.challenge?.date !== key) this.data.challenge = { date: key, found: false };
+    const rnd = mulberry32(hash('golden-duck:' + key));
+    const names = [...new Set([...DAILY_BUILDINGS, ...HUNTS.flatMap((hn) => hn.near)])];
+    const blds = names.map((n) => w.named.find((b) => b.name === n)).filter(Boolean).map((b) => [rnd(), b]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const pts = [];
+    for (const r of w.data.roads) if (r.c <= 1) for (let i = 0; i < r.p.length; i += 2) pts.push([r.p[i], r.p[i + 1]]);
+    let spot = null, bld = null;
+    for (const b of blds) {
+      const reach = 18 + Math.sqrt(b.area) * 0.6;
+      const near = pts.filter(([x, z]) => Math.hypot(x - b.cx, z - b.cz) < reach);
+      for (let tries = 0; tries < 40 && near.length && !spot; tries++) {
+        const [x, z] = near[Math.floor(rnd() * near.length)];
+        if (!w.buildingAt(x, z, 1.5) && w.waterDepth(x, z) <= 0.05) (spot = { x, z }), (bld = b);
+      }
+      if (spot) break;
+    }
+    if (!spot) return void (this.challenge = null);
+    const mesh = makeItem('gold', 0);
+    const y = w.groundHeight(spot.x, spot.z);
+    mesh.position.set(spot.x, y, spot.z);
+    mesh.visible = !this.data.challenge.found;
+    this.group.add(mesh);
+    this.challenge = { date: key, x: spot.x, z: spot.z, y, mesh, near: this.game.buildingInfo(bld).title, t: 0 };
+    this.renderChallenge();
+  }
+
+  renderChallenge() {
+    const c = this.challenge, g = this.game;
+    if (!c) return g.hud.setChallenge(null);
+    const found = this.data.challenge.found, n = this.foundToday;
+    const others = n > 1 ? `${n - 1} other Marauder${n > 2 ? 's' : ''} found it too` : null;
+    if (found) {
+      g.title?.setChallenge('You found today’s Golden Duck', 'A new one hides somewhere else tomorrow');
+      return g.hud.setChallenge({ done: true, text: 'You found today’s Golden Duck', sub: others ? `${others}. New one tomorrow.` : 'A new one hides tomorrow.' });
+    }
+    const p = g.player.pos, d = Math.hypot(c.x - p.x, c.z - p.z);
+    const warm = d < 25 ? 'Right here somewhere!' : d < 60 ? 'Very warm' : d < 130 ? 'Warm' : d < 300 ? 'Getting warmer' : 'Cold';
+    g.hud.setChallenge({ text: `Find the Golden Duck hidden near ${c.near}`, sub: g.state === 'title' ? 'Same spot for everyone today' : `${warm} · about ${Math.max(10, Math.round(d / 10) * 10)} m`, hot: d < 60 });
+    g.title?.setChallenge(`Find the Golden Duck hidden near ${c.near}`, n > 0 ? `${n} found it so far today` : 'Same spot for everyone today');
+  }
+
+  updateChallenge(dt) {
+    if (this.challenge?.date !== today()) this.setupChallenge();
+    const c = this.challenge, g = this.game;
+    if (!c) return;
+    if (c.mesh.visible) {
+      c.mesh.rotation.y += dt * 1.6;
+      c.mesh.position.y = c.y + 0.2 + Math.sin(performance.now() / 380) * 0.14;
+    }
+    if (!this.data.challenge.found && g.state === 'play') {
+      const p = g.player.pos;
+      if (Math.hypot(c.x - p.x, c.z - p.z) < 2.6 && Math.abs(c.y - p.y) < 3) return this.foundChallenge();
+    }
+    if ((c.t -= dt) < 0) (c.t = 0.5), this.renderChallenge();
+  }
+
+  async foundChallenge() {
+    const g = this.game;
+    this.data.challenge.found = true;
+    this.data.challenge.at = Date.now();
+    writeSave(g.save);
+    this.challenge.mesh.visible = false;
+    g.others?.announce('challenge');
+    g.hud.bigMoment({ code: 'QUACK', label: 'DAILY CHALLENGE', title: 'You found the Golden Duck', text: 'A new one hides somewhere else on campus tomorrow.', ink: '#b8860b' });
+    this.renderChallenge();
+    const st = await countFound();
+    if (st?.found) (this.foundToday = st.found), this.renderChallenge();
   }
 
   // ------------------------------------------------------------------------------------------------ starting & stopping
@@ -65,14 +151,26 @@ export class Missions {
     this.renderTracker();
   }
 
-  async startRace(id) {
+  /**
+   * Start a race. With other players online it's a group race: they get an invite and LOBBY seconds to join, then everyone
+   * gets the same 3-2-1. `join` is set when we're joining someone else's race from their invite.
+   */
+  async startRace(id, join = null) {
     const r = this.races.find((x) => x.id === id);
     if (!r) return;
     const g = this.game;
     this.stop(true);
+    this.invite = null;
+    g.hud.setInvite(null);
     this.last = { kind: 'race', id };
     const a = r.fromT.at(), b = r.toT.at();
     const start = g.walkableNear(a.x, a.z, b);
+    if (join) {
+      // line up beside the others, not on top of them
+      const d = Math.hypot(b.x - start.x, b.z - start.z) || 1, side = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 1.5);
+      const sx = start.x + ((b.z - start.z) / d) * side, sz = start.z - ((b.x - start.x) / d) * side;
+      if (!g.world.buildingAt(sx, sz, 0.6) && g.world.waterDepth(sx, sz) <= 0) (start.x = sx), (start.z = sz);
+    }
     this.teleporting = true;
     g.closePanels();
     if (g.player.mode === 'sit') g.player.mode = 'walk';
@@ -80,8 +178,107 @@ export class Missions {
     this.teleporting = false;
     if (r.bike && g.player.mode !== 'bike') g.player.toggleBike();
     if (!r.bike && g.player.mode === 'bike') g.player.toggleBike();
-    this.active = { kind: 'race', r, target: r.toT, phase: 'count', count: 3.4, t: 0, start };
+    const me = g.player.char.look.name, others = g.others;
+    let group = null;
+    if (join) group = { key: join.key, racers: new Map([[join.host, { name: join.hostName, t: null }], ['me', { name: me, t: null }]]) };
+    else if (others?.people > 1) group = { key: Math.random().toString(36).slice(2, 10).padEnd(8, '0'), host: true, racers: new Map([['me', { name: me, t: null }]]) };
+    const goAt = join ? join.goAt : performance.now() + ((group ? LOBBY : 0) + 3) * 1000;
+    this.active = { kind: 'race', r, target: r.toT, phase: 'count', goAt, t: 0, start, group, openT: 0 };
+    if (join) others.sendRace({ rc: 'join', k: group.key });
+    this.board = group ? { group, r, until: Infinity } : null;
+    this.renderBoard();
     this.renderTracker();
+  }
+
+  // ------------------------------------------------------------------------------------------------ group races
+  /** A race message from another player (through Multiplayer). */
+  onRaceMsg(from, name, m) {
+    if (typeof m.k !== 'string' || !KEY.test(m.k)) return;
+    const g = this.game, now = performance.now(), B = this.board;
+    if (m.rc === 'open') {
+      const r = this.races.find((x) => x.id === m.i), w = Number(m.w);
+      if (!r || !(w > 0 && w <= LOBBY + 3) || g.state === 'title') return;
+      // the host re-sends `open` every 2 s: keep the one invite we already showed up to date, never pop a second one
+      if (this.invite?.key !== m.k && !this.wantsInvite(m.k)) return;
+      this.invite = { key: m.k, raceId: r.id, title: r.title, bike: !!r.bike, host: from, hostName: name, goAt: now + w * 1000 };
+      this.renderInvite();
+      return;
+    }
+    if (!B || B.group.key !== m.k) return;
+    const racer = B.group.racers.get(from) || { name, t: null };
+    B.group.racers.set(from, racer);
+    if (m.rc === 'fin') {
+      const t = Number(m.t);
+      if (Number.isFinite(t) && t > 0 && t < 3600 && racer.t == null) racer.t = t;
+    } else if (m.rc === 'dnf') racer.out = true;
+    else if (m.rc === 'join' && this.active?.group === B.group && this.active.phase === 'count') g.hud.toast(`${name} joined the race`);
+    this.renderBoard();
+  }
+
+  /** Y: join the race you were just invited to. */
+  acceptInvite() {
+    const v = this.invite;
+    if (!v || performance.now() > v.goAt - 1500) return;
+    this.startRace(v.raceId, { key: v.key, host: v.host, hostName: v.hostName, goAt: v.goAt });
+  }
+
+  /**
+   * Should a new race invite show up? Not when invites are muted, not for a while after you ignored one, not when you're
+   * busy (on a mission, playing tag, in a menu), and never twice for the same race.
+   */
+  wantsInvite(key) {
+    const g = this.game, now = performance.now();
+    if (this.data.noInvites || now < (this.snoozeUntil || 0)) return false;
+    if (this.active || g.others?.tag?.on || g.state !== 'play') return false;
+    if ((this.seenInvites ||= new Set()).has(key)) return false;
+    this.seenInvites.add(key);
+    return true;
+  }
+
+  /** Ignore (or let it run out): no more invites for a while. */
+  ignoreInvite(snooze = SNOOZE) {
+    if (this.invite && snooze) this.snoozeUntil = performance.now() + snooze * 1000;
+    this.invite = null;
+    this.game.hud.setInvite(null);
+  }
+
+  /** Turn race invites off (or back on, from the Races tab). Saved. */
+  muteInvites(off = true) {
+    this.data.noInvites = off;
+    writeSave(this.game.save);
+    this.ignoreInvite(0);
+    if (off) this.game.hud.toast('Race invites off. Turn them back on in Missions → Races.', 3500);
+  }
+
+  renderInvite() {
+    const v = this.invite, g = this.game;
+    if (!v) return g.hud.setInvite(null);
+    const left = Math.ceil((v.goAt - 1500 - performance.now()) / 1000);
+    if (this.active?.kind === 'race') return this.ignoreInvite(0);
+    if (left <= 0) return this.ignoreInvite(SNOOZE / 2);
+    g.hud.setInvite({
+      text: `${v.hostName} started a race: ${v.title}`,
+      sub: `${v.bike ? 'Bike race. ' : ''}Join in the next ${left} s`,
+      onJoin: () => this.acceptInvite(),
+      onIgnore: () => this.ignoreInvite(),
+      onMute: () => this.muteInvites(),
+    });
+  }
+
+  /** The results board for a group race: finishers in order, then whoever's still running. */
+  renderBoard() {
+    const B = this.board, g = this.game;
+    if (!B || performance.now() > B.until) {
+      this.board = null;
+      return g.hud.setRaceBoard(null);
+    }
+    const all = [...B.group.racers.values()];
+    const done = all.filter((x) => x.t != null).sort((x, y) => x.t - y.t);
+    const rows = [
+      ...done.map((x, i) => ({ pos: i < 3 ? ['🥇', '🥈', '🥉'][i] : ordinal(i + 1), name: x.name, time: fmt(x.t), me: x === B.group.racers.get('me') })),
+      ...all.filter((x) => x.t == null).map((x) => ({ pos: '', name: x.name, time: x.out ? 'out' : '…', me: x === B.group.racers.get('me') })),
+    ];
+    g.hud.setRaceBoard({ title: B.r.title, rows, foot: all.length > 1 ? `${all.length} racing` : 'Waiting for others to join…' });
   }
 
   startHunt(id) {
@@ -107,6 +304,14 @@ export class Missions {
 
   stop(silent = false) {
     if (!this.active) return;
+    const a = this.active;
+    if (a.kind === 'race' && a.group && !a.finished) {
+      this.game.others?.sendRace({ rc: 'dnf', k: a.group.key });
+      const me = a.group.racers.get('me');
+      if (me) me.out = true;
+      if (this.board) this.board.until = performance.now() + 8000;
+      this.renderBoard();
+    }
     if (!silent && this.active.kind !== 'hunt') this.game.hud.toast(`Stopped: ${this.title()}`);
     this.active = null;
     this.huntGroup.clear();
@@ -137,6 +342,12 @@ export class Missions {
   update(dt) {
     const g = this.game, p = g.player.pos, a = this.active;
     this.trackDaily(dt);
+    this.updateChallenge(dt);
+    if ((this.uiT = (this.uiT || 0) - dt) < 0) {
+      this.uiT = 0.25;
+      if (this.invite) this.renderInvite();
+      if (this.board && performance.now() > this.board.until) this.renderBoard();
+    }
     if (!a) return;
     // the beacon over the current goal
     const goal = this.goal();
@@ -159,19 +370,26 @@ export class Missions {
         } else this.complete();
       } else if ((a.tick = (a.tick || 0) - dt) < 0) (a.tick = 0.25), this.renderTracker();
     } else if (a.kind === 'race') {
+      // (the race clock is wall time, so a slow frame rate doesn't make anyone faster in a group race)
+      const now = performance.now(), left = (a.goAt - now) / 1000;
       if (a.phase === 'count') {
         if (Math.hypot(p.x - a.start.x, p.z - a.start.z) > 1.2) {
           g.player.place(a.start.x, a.start.z, g.player.heading);
-          a.count = 3.4;
+          if (!a.group) a.goAt = now + 3000; // solo: start the count again; together: the clock is everyone's
           g.hud.toast('False start! Wait for GO.');
         }
-        a.count -= dt;
-        g.hud.setCountdown(a.count > 0.4 ? String(Math.ceil(a.count - 0.4)) : 'GO!');
-        if (a.count <= 0.4) a.phase = 'run';
+        // hosting: keep inviting while the lobby is open (late arrivals, lost messages)
+        if (a.group?.host && left > 3 && (a.openT -= dt) <= 0) {
+          a.openT = 2;
+          g.others?.sendRace({ rc: 'open', i: a.r.id, k: a.group.key, w: +left.toFixed(2) });
+        }
+        g.hud.setCountdown(left > 3 ? null : left > 0 ? String(Math.ceil(left)) : 'GO!');
+        if (left > 3 && (a.tick = (a.tick || 0) - dt) < 0) (a.tick = 0.25), this.renderTracker();
+        if (left <= 0) a.phase = 'run';
         return;
       }
-      a.t += dt;
-      if (a.t > 0.8 && a.t - dt <= 0.8) g.hud.setCountdown(null);
+      a.t = -left;
+      if (a.t > 0.8 && !a.goCleared) (a.goCleared = true), g.hud.setCountdown(null);
       if (!a.r.bike && g.player.mode === 'bike') return this.fail('No bikes in a foot race.');
       if (a.target.test(p)) return this.finishRace();
       if ((a.tick = (a.tick || 0) - dt) < 0) (a.tick = 0.1), this.renderTracker();
@@ -209,13 +427,25 @@ export class Missions {
 
   finishRace() {
     const g = this.game, a = this.active, r = a.r, t = a.t;
+    a.finished = true;
+    let place = null;
+    if (a.group) {
+      const racers = [...a.group.racers.values()];
+      place = 1 + racers.filter((x) => x.t != null && x.t < t).length;
+      a.group.racers.get('me').t = t;
+      g.others?.sendRace({ rc: 'fin', k: a.group.key, t: Math.round(t * 100) / 100 });
+      if (place === 1 && racers.length > 1) g.others?.announce('racewin', r.id, String(racers.length - 1));
+      if (this.board) this.board.until = performance.now() + BOARD_SECS * 1000;
+      this.renderBoard();
+    }
     const prev = this.data.best[r.id];
     const medal = t <= r.medals[0] ? 'Gold' : t <= r.medals[1] ? 'Silver' : t <= r.medals[2] ? 'Bronze' : null;
     if (!prev || t < prev) this.data.best[r.id] = Math.round(t * 100) / 100;
     writeSave(g.save);
-    if (medal) g.others?.announce('race', r.id, medal);
+    if (medal && !(a.group && a.group.racers.size > 1)) g.others?.announce('race', r.id, medal);
     const pb = prev && t < prev ? ` New best (was ${fmt(prev)}).` : prev ? ` Your best is ${fmt(prev)}.` : '';
-    g.hud.bigMoment({ code: fmt(t), label: medal ? `${medal.toUpperCase()} MEDAL` : 'FINISHED', title: r.title, text: (medal ? `${medal}!` : `No medal this time: bronze is ${fmt(r.medals[2])}.`) + pb + ' R to race again.', ink: medal === 'Gold' ? '#b8860b' : medal === 'Silver' ? '#6b7a86' : medal === 'Bronze' ? '#8a5a2b' : null });
+    const n = a.group?.racers.size || 1;
+    g.hud.bigMoment({ code: fmt(t), label: n > 1 ? `${ordinal(place).toUpperCase()} OF ${n}` + (medal ? ` · ${medal.toUpperCase()} TIME` : '') : medal ? `${medal.toUpperCase()} MEDAL` : 'FINISHED', title: r.title, text: (medal ? `${medal}!` : `No medal this time: bronze is ${fmt(r.medals[2])}.`) + pb + ' R to race again.', ink: medal === 'Gold' ? '#b8860b' : medal === 'Silver' ? '#6b7a86' : medal === 'Bronze' ? '#8a5a2b' : null });
     this.stop(true);
   }
 
@@ -235,7 +465,8 @@ export class Missions {
       const left = a.limit ? Math.max(0, a.limit - a.t) : null;
       g.hud.setTracker({ head: `Mission · ${a.m.title}`, text: st.text, sub: `Step ${a.step + 1} of ${a.m.steps.length} · ${dist(this.goal())}`, clock: left != null ? fmt(left) : null, hot: left != null && left < 10 });
     } else if (a.kind === 'race') {
-      g.hud.setTracker({ head: `Race · ${a.r.title}`, text: a.phase === 'count' ? 'Get ready…' : `Get to the finish: ${dist(this.goal())}`, sub: `Gold ${fmt(a.r.medals[0])} · Silver ${fmt(a.r.medals[1])} · Bronze ${fmt(a.r.medals[2])}`, clock: fmt(a.t), hot: a.t > a.r.medals[2] });
+      const lobby = a.phase === 'count' ? (a.goAt - performance.now()) / 1000 - 3 : 0;
+      g.hud.setTracker({ head: `Race · ${a.r.title}`, text: lobby > 0 ? `Waiting for others to join… ${Math.ceil(lobby)} s` : a.phase === 'count' ? 'Get ready…' : `Get to the finish: ${dist(this.goal())}`, sub: `Gold ${fmt(a.r.medals[0])} · Silver ${fmt(a.r.medals[1])} · Bronze ${fmt(a.r.medals[2])}`, clock: fmt(a.t), hot: a.t > a.r.medals[2] });
     } else {
       const left = a.items.filter((it) => !it.found);
       let nd = Infinity;
@@ -439,13 +670,16 @@ function makeItem(kind, i) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.04), std(0xfdbf57, 0.35));
     stripe.position.set(0.5, 1.95, 0);
     g.add(pole, cloth, stripe);
-  } else if (kind === 'duck') {
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10), std(0xffd21f, 0.2));
+  } else if (kind === 'duck' || kind === 'gold') {
+    const gold = kind === 'gold';
+    if (gold) g.scale.setScalar(1.5), (ring.material.opacity = 1);
+    const mat = (c, e) => (gold ? new THREE.MeshStandardMaterial({ color: c === 0xff7a1a ? 0xc2571a : 0xffc93c, roughness: 0.25, metalness: 0.8, emissive: 0xb8860b, emissiveIntensity: 0.35 }) : std(c, e));
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10), mat(0xffd21f, 0.2));
     body.scale.set(1.25, 0.85, 1);
     body.position.y = 0.3;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 9), std(0xffd21f, 0.2));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 9), mat(0xffd21f, 0.2));
     head.position.set(0.25, 0.65, 0);
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 8), std(0xff7a1a));
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 8), mat(0xff7a1a));
     beak.rotation.z = -Math.PI / 2;
     beak.position.set(0.47, 0.62, 0);
     g.add(body, head, beak);

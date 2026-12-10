@@ -47,7 +47,10 @@ export class MissionsView {
         );
       });
     } else if (this.tab === 'races') {
-      list = M.races.map((r) => {
+      list = [
+        h('p', { class: 'lead' }, 'Race the clock. If other players are on campus, they get an invite and 10 seconds to join, then everyone starts together. ',
+          h('button', { class: 'btn quiet small', onclick: () => (M.muteInvites(!D.noInvites), this.render()) }, D.noInvites ? 'Invites from others: off. Turn on' : 'Invites from others: on. Turn off')),
+        ...M.races.map((r) => {
         const best = D.best[r.id];
         const medal = best == null ? null : best <= r.medals[0] ? 'Gold' : best <= r.medals[1] ? 'Silver' : best <= r.medals[2] ? 'Bronze' : null;
         return h('div', { class: 'mrow' },
@@ -55,7 +58,7 @@ export class MissionsView {
           h('div', { class: 'body' }, h('h4', {}, r.title), h('p', {}, r.blurb), h('p', { class: 'meta' }, `${Math.round(r.dist / 10) * 10} m as the crow flies · Gold ${fmt(r.medals[0])} · Silver ${fmt(r.medals[1])} · Bronze ${fmt(r.medals[2])}${best != null ? ` · Your best ${fmt(best)}` : ''}`)),
           isActive('race', r.id) ? stopBtn : h('button', { class: 'btn', onclick: () => M.startRace(r.id) }, best != null ? 'Race again' : 'Race'),
         );
-      });
+      })];
     } else if (this.tab === 'hunts') {
       list = M.hunts.map((hn) => {
         const n = (D.hunts[hn.id] || []).length, total = hn.spots.length, done = D.done[hn.id];
