@@ -57,6 +57,8 @@ const ITB_STONE = { c: 0xbc9a78, m: 'ashlar', w: 11, t: 0xd9cfbf };
 const JHE_DRUM ={ c: 0xb7a486, m: 'ashlar', w: 0, t: 0xcbbd9f, relief: false, penthouse: false };
 
 export const FACADES = {
+  // 1481 Main Street West: plain red-brown brick; the shopfront and front windows are built in src/world/shelbys.js
+  'Shelby’s Legendary Shawarma': { c: 0x8c6152, m: 'brick', w: 0, t: 0x55504a, relief: false, penthouse: false },
   // the Collegiate Gothic originals: grey-brown coursed rubble with pale limestone dressings
   // University Hall (1930): over the tower's archway a limestone frontispiece climbs the wall, carved band, tall
   // traceried window, band, window, a carved parapet and a last pair of lights under the battlements; slender stone

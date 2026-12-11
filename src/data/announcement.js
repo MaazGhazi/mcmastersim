@@ -7,7 +7,7 @@ export const ANNOUNCEMENT = {
   into: 'm',
   head: 'New',
   title: 'MDCL is open, and so is the lab!',
-  text: 'Put on a lab coat, do a titration, get marked out of 12. Please don’t blow it up.',
+  text: 'Put on a lab coat, do a titration, get marked out of 12. Please don’t blow it up. Also new: Shelby’s, off campus on Main Street West.',
   how: `${WAY}press E.`,
   howTouch: `${WAY}tap Use.`,
 };

@@ -1,6 +1,7 @@
 // Info-card text for campus buildings, keyed by their OpenStreetMap name.
 // Sources: McMaster's campus map index and self-guided tour, McMaster Housing, Wikipedia.
 export const BUILDINGS = {
+  'Shelby’s Legendary Shawarma': { display: 'Shelby’s', blurb: 'Shawarma wraps, bowls and poutine at 1481 Main Street West, a few doors down from BAB Korean and open very late. Added because a player asked where it was. Fair question.' },
   'University Hall': { code: 'UH', built: 1930, blurb: 'McMaster’s signature tower-and-archway building, one of the original Collegiate Gothic buildings William Lyon Somerville designed for the 1930 move to Hamilton. It also held the first campus library.' },
   'Mills Memorial Library': { code: 'MML', built: 1951, blurb: 'McMaster’s largest library, for the humanities and social sciences. Floors get quieter as you go up, ending in silent study on the sixth.' },
   'H.G. Thode Library of Science & Engineering': { code: 'TL', built: 1978, blurb: 'The science and engineering library, named for H.G. Thode, the nuclear chemist who was McMaster’s president from 1961 to 1972. You can go inside: walk in through the doors on the east side, find a seat and start a focus timer.' },
