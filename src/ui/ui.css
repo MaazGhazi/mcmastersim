@@ -30,7 +30,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #160610; color: var(--white); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
-#ui > * { pointer-events: auto; }
+/* (:where, so a layer that says pointer-events: none keeps it: an id here would win and the layer would eat every click) */
+:where(#ui) > * { pointer-events: auto; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
@@ -83,7 +84,7 @@ button { cursor: pointer; }
 /* ---------------------------------------------------------------- HUD */
 #hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.3s; }
 #hud.off { opacity: 0; }
-#hud > * { pointer-events: auto; }
+:where(#hud) > * { pointer-events: auto; }
 .where {
   position: absolute; left: calc(16px + var(--safe-l)); top: calc(16px + var(--safe-t)); display: flex; align-items: stretch;
   background: var(--maroon); border-top: 3px solid var(--gold); box-shadow: 0 6px 20px rgb(20 0 8 / 0.3); max-width: min(560px, 70vw);
