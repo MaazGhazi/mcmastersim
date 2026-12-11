@@ -11,6 +11,7 @@ import { Heightfield } from './heightfield.js';
 import { buildProps } from './props.js';
 import { buildRoads } from './roads.js';
 import { addShelbys, buildShelbys } from './shelbys.js';
+import { addConcert } from './concert.js';
 import { buildSigns } from './signs.js';
 import { buildTransit } from './transit.js';
 import { addPlaces, buildPlaces } from './places.js';
@@ -71,6 +72,7 @@ export class World {
     w.hf = new Heightfield(ti, new Int16Array(terrain, ti.offset, ti.nx * ti.nz));
     addPlaces(data);
     addShelbys(data);
+    addConcert(data);
     await step('Surveying the terrain', 0.05);
     w.ground = paintGround(data, opts.groundSize || 4096);
     if (opts.anisotropy) w.ground.texture.anisotropy = opts.anisotropy;

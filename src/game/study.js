@@ -21,7 +21,7 @@ function ticker(fn) {
 }
 
 /**
- * Studying in Thode: sit down, start a focus timer, and you (and anyone else in the library) can see it count down.
+ * Studying in a library (Thode, Mills, the HSL): sit down, start a focus timer, and you (and anyone else in the library) can see it count down.
  * Everything runs on the wall clock, so the session carries on while you work in another tab or window: that's the
  * point. Minutes studied are kept in the save (total, per day for the streak).
  */
@@ -108,7 +108,8 @@ export class Study {
     g.hideInfo();
     this.run(true);
     g.others.since = 1;
-    if (!sync) g.others.announce('study', null, mins);
+    this.where = g.inside?.short || 'the library';
+    if (!sync) g.others.announce('study', g.inside?.code, mins);
   }
 
   startBreak(mins = 5) {
@@ -157,7 +158,7 @@ export class Study {
       this.setTitle(`Session done · ${PAGE_TITLE}`);
       if (this.stats.notify && window.Notification?.permission === 'granted') {
         try {
-          new Notification('Focus session done', { body: `${mins} minutes at Thode. Time for a break.`, tag: 'mcsim-study' });
+          new Notification('Focus session done', { body: `${mins} minutes at ${this.where || 'the library'}. Time for a break.`, tag: 'mcsim-study' });
         } catch {}
       }
     } else this.setTitle(PAGE_TITLE);

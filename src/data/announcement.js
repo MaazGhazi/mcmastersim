@@ -1,13 +1,14 @@
 /**
  * The "what's new" card everyone sees when they join. It stays up for this release: with the next push, write the next
- * one here, or set it to null for none. With `into`, the building its buttons lead to (a key of Game.interiors), give
- * `how` and `howTouch` (the way there); without it, the button goes to the title screen.
+ * one here, or set it to null for none. With `into`, the building its buttons lead to (a key of Game.interiors), or
+ * `at: 'concert'` for the stage on BSB Field; give `how` and `howTouch` (the way there); with neither, the button goes
+ * to the title screen.
  */
-const ALSO = 'Also new: the lab in MDCL, Shelby’s on Main Street West, and walking on phones works again.';
 export const ANNOUNCEMENT = {
-  head: 'New',
-  title: 'Play with a friend',
-  text: 'There’s a button for it on the title screen. It gives you a link to your own campus: send it to a friend and they’ll start right next to you.',
-  how: ALSO,
-  go: 'Get my link',
+  head: 'Live now',
+  title: 'DJ Mingz on BSB Field',
+  text: 'There’s a stage on BSB Field and the crowd is going. Get in there and press E to dance (press it again to switch up your moves).',
+  at: 'concert',
+  how: 'Also new: walk-in Mills and Health Sciences libraries with focus timers, and a heads-up when people are studying.',
+  howTouch: 'Also new: walk-in Mills and Health Sciences libraries with focus timers, and a heads-up when people are studying.',
 };

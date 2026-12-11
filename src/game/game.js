@@ -29,6 +29,10 @@ import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
 import { THODE, ThodeInterior } from '../world/thode.js';
 import { MDCL, MdclInterior } from '../world/mdcl.js';
+import { MILLS, MillsInterior } from '../world/mills.js';
+import { HSC, HslInterior } from '../world/hsl.js';
+import { Concert } from '../world/concert.js';
+import { beatClock, DANCES } from '../player/character.js';
 import { loadWorldData, World } from '../world/World.js';
 import { Input } from './input.js';
 import { Missions } from './missions.js';
@@ -106,12 +110,17 @@ export class Game {
     this.scene.add(this.life.group);
     this.alumni = new Alumni(w, this.life, ALUMNI);
     this.scene.add(this.alumni.group);
-    this.player.extraCollide = (pos) => this.inside || (this.life.collide(pos), this.alumni.collide(pos));
+    this.concert = new Concert(w);
+    this.scene.add(this.concert.group);
+    this.player.extraCollide = (pos) => this.inside || (this.life.collide(pos), this.alumni.collide(pos), this.concert.collide(pos));
     this.inside = null; // the building interior we're in, when we are
-    // the buildings you can walk into, by the letter other players' games know them by (each room is laid out for doors that face its way)
+    // the buildings you can walk into, by the letter other players' games know them by (each room is laid out for doors
+    // that face its way); `lib`: a library, where you can sit down and study
     this.interiors = {
-      t: { name: 'Thode Library', door: this.findDoor(THODE, (e) => e[2] >= 0.7), Room: ThodeInterior, room: null },
+      t: { name: 'Thode Library', short: 'Thode', lib: true, door: this.findDoor(THODE, (e) => e[2] >= 0.7), Room: ThodeInterior, room: null },
       m: { name: 'MDCL', door: this.findDoor(MDCL, (e) => e[3] <= -0.95), Room: MdclInterior, room: null },
+      l: { name: 'Mills Library', short: 'Mills', lib: true, door: this.findDoor(MILLS, (e) => e[3] <= -0.95), Room: MillsInterior, room: null },
+      h: { name: 'the Health Sciences Library', short: 'HSL', lib: true, door: this.findDoor(HSC, (e) => e[2] <= -0.95), Room: HslInterior, room: null },
     };
     this.thodeDoor = this.interiors.t.door;
     this.others = new Multiplayer(this);
@@ -214,6 +223,7 @@ export class Game {
       this.switching = false;
       return this.hud.toast(`The doors to ${it.name} are stuck. Try again in a bit.`);
     }
+    this.player.dancing = null;
     const t = (this.inside = it.room), s = t.spawn();
     t.setQuality(this.save.settings.quality);
     this.hud.setAnnouncement(null);
@@ -370,6 +380,7 @@ export class Game {
     }
     if (t.lab) return this.interiors.m.door ? { at: () => this.interiors.m.door, test: () => this.lab.stats.best >= t.lab } : null;
     if (t.study) return this.thodeDoor ? { at: () => this.thodeDoor, test: () => this.study.stats.sessions > 0 } : null;
+    if (t.dance) return { at: () => this.concert.spot, test: () => !!this.player.dancing };
     if (t.swim) return { at: () => null, test: () => this.player.mode === 'swim' };
     if (t.share) return w.props.shares.length ? { at: near(w.props.shares), test: () => this.player.mode === 'bike' } : null;
     if (t.bench) return w.props.benches.length ? { at: near(w.props.benches), test: () => this.player.mode === 'sit' } : null;
@@ -462,7 +473,24 @@ export class Game {
     return (this._index = out);
   }
 
+  /** Start dancing (in the crowd at the concert), or, already dancing, switch to the next move. Walking off stops it. */
+  dance() {
+    const p = this.player;
+    if (p.dancing) return void (p.dancing.style = (p.dancing.style + 1) % DANCES);
+    if (p.mode !== 'walk') return;
+    p.dancing = { style: Math.floor(Math.random() * DANCES) };
+    this.hideInfo();
+    this.others.since = 1;
+    if (!this.dancedOnce) {
+      this.dancedOnce = true;
+      this.others.announce('dance');
+      this.hud.toast(`Press E to switch up your moves. Move to stop.`, 4200);
+    }
+    this.checkStamps();
+  }
+
   async teleport(x, z, heading) {
+    this.player.dancing = null;
     this.missions?.onTeleport();
     this.fade.style.opacity = '1';
     await new Promise((r) => setTimeout(r, 260));
@@ -545,11 +573,52 @@ export class Game {
     this.touch?.show(true);
     this.canvas.focus();
     this.showAnnouncement();
+    this.lockInPing();
+  }
+
+  /**
+   * Joining while people are studying in one of the libraries: tell them, and offer a way there (once, a few seconds in,
+   * when everyone in the room has been heard from, and not over the what's-new card).
+   */
+  lockInPing() {
+    if (this.pinged || !this.others.net || this.others.private) return;
+    this.pinged = true;
+    let tries = 0;
+    const check = () => {
+      if (this.state === 'title') return;
+      if (this.inside || this.state !== 'play' || !this.hud.news.classList.contains('off')) return ++tries < 40 && setTimeout(check, 3000);
+      const by = {};
+      for (const r of this.others.remote.values()) if (this.interiors[r.inside]?.lib) (by[r.inside] ||= []).push(r);
+      const code = Object.keys(by).sort((a, b) => by[b].length - by[a].length)[0];
+      if (!code) return;
+      const list = by[code], it = this.interiors[code], d = it.door, n = list.length;
+      const focusing = list.filter((r) => r.study?.kind === 'focus').length;
+      const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
+      this.hud.setAnnouncement({
+        head: 'Lock in',
+        title: n === 1 ? `${list[0].name} is studying in ${it.short} rn` : `${n} mans are studying in ${it.short} rn`,
+        text: `${n === 1 ? 'They’re' : 'Everyone’s'} locking in${focusing ? ` (${focusing === n ? (n === 1 ? 'focus timer on' : 'focus timers on') : `${focusing} with a focus timer on`})` : ''}. You should too.`,
+        how: 'Grab a seat next to them, press E, and start a focus timer. You can join theirs.',
+        go: 'Take me there',
+        onGo: () => {
+          close();
+          this.enter(code);
+        },
+        onGuide: () => {
+          close();
+          this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: `Walk to the doors of ${it.name}` };
+          this.hud.toast(`Follow the gold beam to ${it.name}`, 4000);
+        },
+        onClose: close,
+      });
+    };
+    setTimeout(check, 7000);
   }
 
   /** What's new, once each time someone joins, with a way to get there. */
   showAnnouncement() {
-    const a = ANNOUNCEMENT, d = this.interiors[a?.into]?.door;
+    const a = ANNOUNCEMENT, d = a?.at === 'concert' ? this.concert.spot : this.interiors[a?.into]?.door;
+    const where = a?.at === 'concert' ? 'BSB Field' : this.interiors[a?.into]?.name;
     if (!a || this.announced || this.others.private) return; // (with a friend: straight to it)
     this.announced = true;
     const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
@@ -563,8 +632,8 @@ export class Game {
       },
       onGuide: () => {
         close();
-        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: `Walk to the doors of ${this.interiors[a.into].name}` };
-        this.hud.toast(`Follow the gold beam to ${this.interiors[a.into].name}`, 4000);
+        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: a.at ? `Walk to ${where}` : `Walk to the doors of ${where}` };
+        this.hud.toast(`Follow the gold beam to ${where}`, 4000);
       },
       onClose: close,
     });
@@ -772,6 +841,11 @@ export class Game {
       return this.inside.interaction(p);
     }
     if (this.player.mode === 'sit') return { type: 'stand', text: 'Stand up' };
+    // DJ Mingz's set on BSB Field: read about it at the front, dance anywhere in the crowd
+    const C = this.concert;
+    if (this.player.dancing) return { type: 'dance', text: 'Switch up your moves' };
+    if (C.nearStage(p)) consider(-0.6, { type: 'info', text: 'Read about DJ Mingz', info: { title: 'DJ Mingz', meta: 'Live on BSB Field', blurb: 'DJ Mingz has the decks on BSB Field. Get in the crowd and press E to dance, and press it again to switch up your moves. Everyone dances to the same beat, so you’ll be in time with whoever’s next to you.', anchor: C.anchor } });
+    else if (this.player.mode === 'walk' && C.inCrowd(p)) consider(-0.5, { type: 'dance', text: 'Dance' });
     for (const [into, { door: d, name }] of Object.entries(this.interiors)) {
       if (d && this.player.mode !== 'swim' && Math.hypot(d.x + d.nx * 0.8 - p.x, d.z + d.nz * 0.8 - p.z) < 3.4) consider(-1, { type: 'enter', into, text: `Go inside ${name}` });
     }
@@ -809,10 +883,11 @@ export class Game {
       if (this.study.seat) this.study.stand();
       else this.player.stand();
     } else if (it.type === 'enter') this.enter(it.into);
+    else if (it.type === 'dance') this.dance();
     else if (it.type === 'leave') this.exitBuilding();
     else if (it.type === 'coat') this.lab.rack();
     else if (it.type === 'station') this.lab.work(it.station);
-    else if (it.type === 'seat') this.inside.code === 't' ? this.study.sit(it.seat) : this.player.sitAt(it.seat);
+    else if (it.type === 'seat') this.inside.study ? this.study.sit(it.seat) : this.player.sitAt(it.seat);
     else if (it.type === 'share') {
       this.player.toggleBike();
     } else if (it.type === 'info') {
@@ -894,7 +969,7 @@ export class Game {
       p.char.animate(dt, { speed: 0, mode: 'walk' });
       this.rig.update(dt, inp, p);
     } else {
-      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk', study: p.studyPose, lab: p.working });
+      if (this.state !== 'title') p.char.animate(dt, p.dancing ? { mode: 'dance', style: p.dancing.style, beat: beatClock() } : { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk', study: p.studyPose, lab: p.working });
       inp.takeLook();
       inp.takeWheel();
       this.rig.update(dt, inp, p);
@@ -909,6 +984,7 @@ export class Game {
       this.world.update(dt, focus, this.camera.position);
       this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
       this.alumni.update(dt, p, this.camera);
+      this.concert.update(dt, this.camera, p);
     }
     this.others.update(dt);
     this.snowballs.update(dt);
@@ -927,7 +1003,7 @@ export class Game {
       // everyone at a desk with a focus timer on gets a laptop in front of them
       const studying = this.study.focusing ? [this.study.seat] : [];
       for (const r of this.others.remote.values()) {
-        const s = r.inside === 't' && r.mode === 'sit' && r.study?.kind === 'focus' && inside.seats[r.study.seat];
+        const s = r.inside === inside.code && r.mode === 'sit' && r.study?.kind === 'focus' && inside.seats[r.study.seat];
         if (s && Math.hypot(r.to.x - s.wx, r.to.z - s.wz) < 0.6) studying.push(s);
       }
       inside.update(dt, studying);

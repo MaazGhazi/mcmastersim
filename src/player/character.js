@@ -8,6 +8,10 @@ export const HAIR_COL = ['#1d1a18', '#3b2a1e', '#6b4a2b', '#a8783e', '#d9b56a', 
 export const CLOTH = ['#7a003c', '#fdbf57', '#2e3338', '#ece8df', '#1f3b70', '#2f6b4f', '#b3262d', '#5b4a8a', '#d9772b', '#8fb3c9', '#1b1b1d', '#c7a98a'];
 export const HAIR_STYLES = ['short', 'buzz', 'long', 'bun', 'curly', 'ponytail', 'none'];
 export const TOPS = ['hoodie', 'tee', 'jacket', 'coveralls'];
+/** The concert's tempo, and its clock: seconds off the wall clock, so every player's crowd bounces on the same beat. */
+export const BPM = 124;
+export const beatClock = () => (Date.now() % 3.6e6) / 1000;
+export const DANCES = 5; // how many dance styles there are
 
 export const DEFAULT_LOOK = {
   name: 'Mac Student',
@@ -763,6 +767,53 @@ export class Character {
         R('fore' + side, -0.3 - Math.max(0, Math.sin(a)) * 0.6, 0, 0);
         R('hand' + side, 0, 0, 0);
       }
+      tilt = 0;
+    } else if (mode === 'dance' || mode === 'dj') {
+      // on the beat: a dip of the knees every beat, the head nodding along (state.beat: beatClock(), state.style: which moves)
+      const b = (state.beat ?? this.t) * (BPM / 60) * Math.PI * 2 + (state.lag || 0);
+      const d = (1 - Math.cos(b)) / 2, half = Math.sin(b / 2), st = state.style || 0;
+      let lift = 0;
+      if (mode === 'dj') {
+        // behind the decks: one hand on the headphones now and then, the other on the mixer, nodding hard
+        const cue = Math.sin(this.t * 0.45) > 0.2, hype = Math.sin(this.t * 0.21 + 1) > 0.75;
+        R('hips', 0, 0, 0);
+        R('spine', 0.18, Math.sin(b / 4) * 0.08, 0);
+        R('chest', 0.08, 0, 0);
+        R('neck', 0.22 + Math.sin(b) * 0.16, 0, 0);
+        R('head', 0.05, Math.sin(this.t * 0.3) * 0.1, 0);
+        R('armR', hype ? -2.7 + Math.sin(b) * 0.25 : -0.85, 0, hype ? -0.25 : -0.05);
+        R('foreR', hype ? -0.3 : -0.9 + Math.sin(this.t * 3) * 0.08, hype ? 0 : -0.3, 0);
+        R('armL', cue ? -0.2 : -0.8, 0, cue ? 1.25 : 0.05);
+        R('foreL', cue ? -2.1 : -0.85 + Math.cos(this.t * 2.4) * 0.1, cue ? -0.5 : 0.3, 0);
+        for (const side of ['L', 'R']) R('hand' + side, 0, 0, 0), R('shoulder' + side, 0, 0, 0);
+      } else {
+        R('hips', 0, st === 2 ? half * 0.32 : 0, st === 1 ? half * 0.09 : 0);
+        R('spine', 0.06 + d * 0.06, st === 2 ? -half * 0.2 : 0, st === 1 ? -half * 0.06 : 0);
+        R('chest', 0.03, st === 2 ? -half * 0.15 : 0, 0);
+        R('neck', 0.06 + Math.sin(b) * 0.13, 0, 0);
+        R('head', -0.04, st === 4 ? 0.15 : 0, 0);
+        for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+          let ax = -0.1, az = 0.12 * s, fx = -0.35;
+          if (st === 0 && s < 0) (ax = -2.55 + Math.sin(b) * 0.4), (az = -0.2), (fx = -0.35 - d * 0.3); // fist pump
+          else if (st === 0) (ax = 0.05 + Math.sin(b) * 0.12), (fx = -0.6);
+          else if (st === 1) (ax = -2.75), (az = (0.3 + half * 0.25) * s), (fx = -0.25); // hands up, swaying
+          else if (st === 2) (ax = -0.55 + Math.sin(b / 2 + (s > 0 ? 0 : Math.PI)) * 0.35), (fx = -1.35); // two-step
+          else if (st === 3) (ax = -0.4 - d * 1.6), (az = 0.35 * s), (fx = -0.7); // jumping, arms flying up
+          else if (st === 4 && s < 0) (ax = -2.05), (az = -0.1), (fx = -0.65); // filming it on their phone
+          else if (st === 4) (ax = -0.05), (fx = -0.5);
+          R('arm' + side, ax, 0, az);
+          R('fore' + side, fx, st === 4 && s < 0 ? 0.4 : 0, 0);
+          R('hand' + side, st === 4 && s < 0 ? 0.4 : 0, 0, 0);
+          R('shoulder' + side, 0, 0, 0);
+          // knees bend on the beat (feet stay flat); the two-step lifts one foot then the other
+          const step = st === 2 ? Math.max(0, Math.sin(b / 2 + (s > 0 ? 0 : Math.PI))) * 0.35 : 0;
+          R('thigh' + side, -0.32 * d - step, 0, 0.06 * s);
+          R('shin' + side, 0.64 * d + step * 1.6, 0, 0);
+          R('foot' + side, -0.32 * d - step * 0.6, 0, 0);
+        }
+        if (st === 3) lift = Math.max(0, -Math.cos(b)) * 0.16; // off the ground between beats
+      }
+      hipY = mode === 'dj' ? -0.02 - d * 0.03 : -0.07 * d + lift;
       tilt = 0;
     } else if (mode === 'air') {
       const up = clamp((state.vy || 0) / 6, -1, 1);

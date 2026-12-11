@@ -113,6 +113,9 @@ export class ThodeInterior extends Interior {
   constructor(game, door, floor) {
     super(game, { code: 't', name: 'Thode Library', door, size: { W, D, H }, at: { x: W, z: DOOR_Z }, floor });
     this.where = 'Inside, on the main floor';
+    this.study = true; // sitting at a desk here starts the study card
+    this.short = 'Thode';
+    this.breakTip = 'Stretch, get a coffee at the Reactor.';
     this.laptops = [];
     this.build();
     this.light();

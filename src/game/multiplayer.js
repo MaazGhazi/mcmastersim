@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CLOTH, Character, DEFAULT_LOOK, HAIR_STYLES, SKIN, TOPS } from '../player/character.js';
+import { beatClock, CLOTH, Character, DANCES, DEFAULT_LOOK, HAIR_STYLES, SKIN, TOPS } from '../player/character.js';
 import { clamp, damp, dampAngle } from '../util/math.js';
 import { ALUMNI } from '../data/alumni.js';
 import { HUNTS, RACES, STORY } from '../data/missions.js';
@@ -29,9 +29,11 @@ function activityText(name, m) {
   }
   if (m.a === 'study') {
     const n = Number(m.x);
-    return Number.isInteger(n) && n >= 5 && n <= 180 && `${name} started a ${n}-minute focus session in Thode`;
+    const where = { t: 'Thode', l: 'Mills', h: 'the Health Sciences Library' }[id] || 'Thode'; // (older games don't say)
+    return Number.isInteger(n) && n >= 5 && n <= 180 && `${name} started a ${n}-minute focus session in ${where}`;
   }
   if (m.a === 'lab') return m.x === '12' ? `${name} got a perfect 12 in the MDCL lab` : m.x === 'boom' && `${name} blew up a titration in MDCL. There is pink foam everywhere`;
+  if (m.a === 'dance') return `${name} is dancing at DJ Mingz’s set on BSB Field`;
   if (m.a === 'challenge') return `${name} found today’s Golden Duck`;
   if (m.a === 'daily') return `${name} finished today’s daily missions`;
   return null;
@@ -46,7 +48,7 @@ function activityText(name, m) {
 const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
 const PREFIX = 'mcmaster-sim-fan/v1';
 const SEND_HZ = 8, IDLE_HZ = 1, LOOK_EVERY = 3, TIMEOUT = 10, MAX_REMOTE = 30;
-const MODES = new Set(['walk', 'bike', 'swim', 'sit', 'air']);
+const MODES = new Set(['walk', 'bike', 'swim', 'sit', 'air', 'dance']);
 const HEX = /^#[0-9a-f]{6}$/i;
 const CODE = 'abcdefghjkmnpqrstuvwxyz23456789'; // room names: nothing that looks like something else
 
@@ -440,7 +442,7 @@ export class Multiplayer {
     this.refreshTags();
   }
 
-  /** Name tags show who is playing tag (gold), who is IT (red), and who has a focus timer running in Thode (green, with the minutes left). */
+  /** Name tags show who is playing tag (gold), who is IT (red), and who has a focus timer running in a library (green, with the minutes left). */
   refreshTags() {
     const now = performance.now();
     for (const r of this.remote.values()) {
@@ -580,14 +582,15 @@ export class Multiplayer {
     r.h = num(m.h, -100, 100) ?? r.h;
     r.mode = MODES.has(m.m) ? m.m : 'walk';
     r.speed = num(m.s, 0, 40) ?? 0;
+    r.dance = Number.isInteger(m.dn) && m.dn >= 0 && m.dn < DANCES ? m.dn : 0;
     r.seen = 0;
     const was = `${r.tagOn}${r.it}`;
     r.tagOn = m.g === 1;
     if (!(r.itGrace > 0)) r.it = r.tagOn && m.it === 1;
     r.secs = num(m.t, 0, 1e6) ?? 0;
-    // inside a building (t: Thode, m: MDCL), and maybe with a focus timer running: [seconds left, length in minutes, seat, 0 focus / 1 break]
+    // inside a building (a key of Game.interiors: t Thode, m MDCL, l Mills, h HSL), and maybe with a focus timer running: [seconds left, length in minutes, seat, 0 focus / 1 break]
     const wasIn = r.inside;
-    r.inside = m.in === 't' || m.in === 'm' ? m.in : false;
+    r.inside = typeof m.in === 'string' && Object.hasOwn(this.game.interiors, m.in) ? m.in : false;
     if (r.inside !== wasIn) r.char.root.position.copy(r.to);
     const sd = Array.isArray(m.sd) ? m.sd : null, left = sd && num(sd[0], 0, 4 * 3600);
     const had = !!r.study;
@@ -668,7 +671,7 @@ export class Multiplayer {
         root.position.z = damp(root.position.z, r.to.z, 9, dt);
       }
       root.rotation.y = dampAngle(root.rotation.y, r.h, 10, dt);
-      if (root.visible) r.char.animate(dt, { speed: r.speed, mode: r.mode, turn: 0, vy: 0, study: !!(here && r.mode === 'sit' && r.study?.kind === 'focus' && here.seats[r.study.seat]?.desk), lab: r.lab?.station >= 0 && r.lab.phase > 0 });
+      if (root.visible) r.char.animate(dt, { beat: beatClock(), style: r.dance, speed: r.speed, mode: r.mode, turn: 0, vy: 0, study: !!(here && r.mode === 'sit' && r.study?.kind === 'focus' && here.seats[r.study.seat]?.desk), lab: r.lab?.station >= 0 && r.lab.phase > 0 });
     }
     const g = this.game, p = g.player;
     if (g.state === 'title') return;
@@ -678,7 +681,7 @@ export class Multiplayer {
     // us: a few times a second while moving, once a second standing still
     const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
     const T = this.tag;
-    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${T.on},${T.it},${g.inside ? 1 : 0},${g.study?.session?.end || 0},${g.lab?.wire()}`;
+    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${p.dancing?.style ?? '-'},${T.on},${T.it},${g.inside ? 1 : 0},${g.study?.session?.end || 0},${g.lab?.wire()}`;
     this.since += dt;
     if (this.since < (state !== this.last ? 1 / SEND_HZ : 1 / IDLE_HZ)) return;
     this.last = state;
@@ -691,7 +694,8 @@ export class Multiplayer {
     if (!this.net || g.state === 'title' || g.state === 'loading') return;
     this.since = 0;
     const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
-    const msg = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], h: +p.heading.toFixed(3), m: mode, s: +p.speed.toFixed(1) };
+    const msg = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], h: +p.heading.toFixed(3), m: p.dancing ? 'dance' : mode, s: +p.speed.toFixed(1) };
+    if (p.dancing) msg.dn = p.dancing.style;
     if (T.on) (msg.g = 1), (msg.it = T.it ? 1 : 0), (msg.t = Math.round(T.secs));
     if (g.inside) msg.in = g.inside.code;
     const lb = g.inside && g.lab?.wire();

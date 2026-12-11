@@ -4,14 +4,15 @@ import { h, put } from './dom.js';
 const hours = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim());
 const endsAt = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/** The study card you see inside Thode: the focus timer, and who else is in the library and what they're up to. */
+/** The study card you see inside a library: the focus timer, and who else is in the library and what they're up to. */
 export class StudyPanel {
   constructor(root, game) {
     this.game = game;
     this.body = h('div', { class: 'body' });
     this.people = h('div', { class: 'people' });
     this.count = h('span', { class: 'count' });
-    this.el = h('div', { class: 'study off', role: 'region', 'aria-label': 'Study session' }, h('div', { class: 'hd' }, h('span', {}, 'Thode · Study'), this.count), this.body, this.people);
+    this.title = h('span', {}, 'Study');
+    this.el = h('div', { class: 'study off', role: 'region', 'aria-label': 'Study session' }, h('div', { class: 'hd' }, this.title, this.count), this.body, this.people);
     root.prepend(this.el); // (before the tag scoreboard, which moves out of its way)
     this.key = '';
     this.t = 0;
@@ -21,8 +22,9 @@ export class StudyPanel {
   /** The others in the library, people with a focus timer on first. */
   others() {
     const now = performance.now(), out = [];
+    const here = this.game.inside?.code;
     for (const [id, r] of this.game.others.remote) {
-      if (r.inside !== 't') continue;
+      if (!here || r.inside !== here) continue;
       const secs = r.study ? Math.max(0, (r.study.end - now) / 1000) : 0;
       out.push({ id, name: r.name, kind: secs > 0 ? r.study.kind : null, secs, mins: r.study?.mins || 0 });
     }
@@ -30,9 +32,11 @@ export class StudyPanel {
   }
 
   update(dt) {
-    const g = this.game, st = g.study, show = g.inside?.code === 't' || !!st.session;
+    const g = this.game, st = g.study, show = !!g.inside?.study || !!st.session;
     this.el.classList.toggle('off', !show);
     if (!show) return void (this.key = '');
+    const label = `${g.inside?.short || st.where || 'Library'} · Study`;
+    if (this.title.textContent !== label) this.title.textContent = label;
     const s = st.session, others = this.others();
     const joinable = !s && st.seat ? others.filter((o) => o.kind === 'focus' && o.secs > 90).slice(0, 2) : [];
     const key = [g.inside ? 1 : 0, st.seat?.i ?? '-', s?.kind, s?.end, st.result?.mins, st.result?.early, st.stats.len, st.stats.notify, st.stats.mins, this.confirm, joinable.map((o) => o.id + o.name).join('/')].join('|');
@@ -79,7 +83,7 @@ export class StudyPanel {
           : h('button', { class: 'btn quiet', onclick: () => (this.confirm = true) }, 'End session early')),
       ];
     } else if (s?.kind === 'break') {
-      kids = [timer('On a break', `Until ${endsAt(s.end)}. Stretch, get a coffee at the Reactor.`), h('div', { class: 'btns' }, h('button', { class: 'btn quiet', onclick: () => ((st.session.end = Date.now()), st.tick()) }, 'End break'))];
+      kids = [timer('On a break', `Until ${endsAt(s.end)}. ${g.inside?.breakTip || 'Stretch your legs.'}`), h('div', { class: 'btns' }, h('button', { class: 'btn quiet', onclick: () => ((st.session.end = Date.now()), st.tick()) }, 'End break'))];
     } else if (st.result && st.seat) {
       const r = st.result;
       kids = [

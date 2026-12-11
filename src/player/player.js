@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, damp, dampAngle, wrapAngle } from '../util/math.js';
-import { Character } from './character.js';
+import { Character, beatClock } from './character.js';
 
 // default pace is a jog: the campus is big. Shift sprints.
 const WALK = 5.2, RUN = 8.8, BIKE = 11, BIKE_FAST = 16, SWIM = 2.2;
@@ -106,6 +106,17 @@ export class Player {
       this.speed = 0;
       this.char.animate(dt, { speed: 0, mode: 'walk', lab: true });
       return;
+    }
+    // dancing (at the concert): any move or jump stops it
+    if (this.dancing) {
+      if (moving || input.hit('Space') || this.mode !== 'walk' || stun) this.dancing = null;
+      else {
+        this.speed = 0;
+        this.vel.set(0, 0, 0);
+        this.sync();
+        this.char.animate(dt, { mode: 'dance', style: this.dancing.style, beat: beatClock() });
+        return;
+      }
     }
     if (this.mode === 'sit') {
       // (sitLock: a focus session is running, and a stray key shouldn't end it)
