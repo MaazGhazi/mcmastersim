@@ -35,7 +35,7 @@ export class Player {
     this.heading = heading;
     this.mode = 'walk';
     this.sitting = null;
-    this.sitLock = this.studyPose = false;
+    this.sitLock = this.studyPose = this.working = false;
     this.world.collide(this.pos, RADIUS);
     this.pos.y = this.world.groundHeight(this.pos.x, this.pos.z, this.pos.y + 1);
     this.sync();
@@ -48,6 +48,15 @@ export class Player {
     this.vel.z = dz * power;
     if (this.grounded) this.vel.y = 1.6;
     this.stumbleT = 0.75;
+  }
+
+  /** Stand at a lab bench and stay there: station = { wx, wz, rot }. (Whoever set it clears `working`.) */
+  workAt(station) {
+    this.place(station.wx, station.wz, station.rot);
+    this.pos.x = station.wx;
+    this.pos.z = station.wz;
+    this.sync();
+    this.working = true;
   }
 
   toggleBike() {
@@ -93,6 +102,11 @@ export class Player {
     const stun = this.stumbleT > 0;
     const ax = stun ? { x: 0, z: 0 } : input.axis();
     const moving = Math.hypot(ax.x, ax.z) > 0.05;
+    if (this.working) {
+      this.speed = 0;
+      this.char.animate(dt, { speed: 0, mode: 'walk', lab: true });
+      return;
+    }
     if (this.mode === 'sit') {
       // (sitLock: a focus session is running, and a stray key shouldn't end it)
       if ((moving || input.hit('Space')) && !this.sitLock) this.stand();

@@ -252,8 +252,10 @@ const HEAD_C = [0, 1.668, 0.006];
 const HEAD_R = [0.111, 0.124, 0.117];
 
 /** Builds the body geometry for a look: one skinned mesh, coloured per region with vertex colours. */
-function buildBody(look, detail = 1) {
+/** coat: 0 none, 1 a white lab coat and goggles, 2 the same after an accident. */
+function buildBody(look, detail = 1, coat = 0) {
   const B = new SkinBuilder(detail);
+  if (coat) look = { ...look, top: 'jacket', topCol: coat === 2 ? '#ee6fae' : '#eef0ee', pants: look.top === 'coveralls' ? look.topCol : look.pants, backpack: false, glasses: false };
   const C = (hex) => new THREE.Color(hex);
   const skin = C(SKIN[look.skin] ?? SKIN[1]);
   const top = C(look.topCol);
@@ -477,6 +479,19 @@ function buildBody(look, detail = 1) {
       { c: [0, 1.015, 0.002], rx: 0.172, ry: 0.118, sq: 2.35, bones: b2('hips', 0.7, 'spine', 0.3), col: dark },
     ], 22, [false, false]);
   }
+  if (coat) {
+    // the skirt of the coat (hung half from each thigh, so it swings with a step and lies over the lap), and goggles
+    const K = (y, rx, ry, bones) => ({ c: [0, y, 0], rx, ry, sq: 2.3, bones, col: top });
+    B.tube([
+      K(1.04, 0.168, 0.112, b2('hips', 0.5, 'spine', 0.5)),
+      K(0.96, 0.182, 0.13, b1('hips')),
+      K(0.84, 0.196, 0.142, [[BI.hips, 0.5], [BI.thighL, 0.25], [BI.thighR, 0.25]]),
+      K(0.7, 0.204, 0.15, b2('thighL', 0.5, 'thighR', 0.5)),
+      K(0.58, 0.208, 0.154, b2('thighL', 0.5, 'thighR', 0.5)),
+    ], 22, [false, false]);
+    B.geo(new THREE.TorusGeometry(0.113, 0.008, 6, B.S(24)), M(0, 1.69, 0.004, 1, 1.02, 1, Math.PI / 2), BI.head, C('#2f4a5c'));
+    for (const s of [-1, 1]) B.geo(new THREE.TorusGeometry(0.03, 0.0075, 6, B.S(18)), M(0.039 * s, 1.688, 0.13, 1.15, 0.9, 1), BI.head, C('#6fa3bd'));
+  }
   if (look.backpack) {
     // a soft pack: body, front pocket, top handle and two straps over the shoulders
     const pc = C(look.backpackCol || '#2e3338');
@@ -630,13 +645,20 @@ export class Character {
     this.setLook(look);
   }
 
+  /** Put a lab coat on over whatever they're wearing (their look stays the same underneath). */
+  setCoat(coat) {
+    if (coat === (this.coat || 0)) return;
+    this.coat = coat;
+    this.setLook(this.look);
+  }
+
   setLook(look) {
     this.look = { ...DEFAULT_LOOK, ...look };
     if (this.mesh) {
       this.body.remove(this.mesh);
       this.mesh.geometry.dispose();
     }
-    const geo = buildBody(this.look, this.detail);
+    const geo = buildBody(this.look, this.detail, this.coat);
     this.mesh = new THREE.SkinnedMesh(geo, this.material);
     this.mesh.castShadow = true;
     // a fixed sphere around the whole body (cheaper than measuring the skinned pose)
@@ -817,6 +839,15 @@ export class Character {
         R('foreL', -1.75, -0.35, 0);
         R('neck', 0.32, Math.sin(this.t * 0.4) * 0.06, 0);
         R('head', 0.25, 0, 0);
+      } else if (state.lab) {
+        // at a bench: one hand on the tap, the other steadying the flask, eyes on it
+        R('spine', 0.1, 0, 0);
+        R('armR', -0.95, 0, 0.02);
+        R('foreR', -0.75, 0.2, 0);
+        R('armL', -0.6, 0, -0.04);
+        R('foreL', -0.9 + Math.sin(this.t * 5) * 0.05, -0.3, Math.cos(this.t * 5) * 0.05);
+        R('neck', 0.3, 0, 0);
+        R('head', 0.12, Math.sin(this.t * 0.3) * 0.08, 0);
       } else if (state.lookYaw) {
         R('neck', -0.04, state.lookYaw * 0.6, 0);
         R('head', 0, state.lookYaw * 0.4 + Math.sin(this.t * 1.3) * 0.05, 0);

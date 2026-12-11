@@ -19,7 +19,7 @@ export const BUILDINGS = {
   'General Sciences Building': { code: 'GSB', blurb: 'A Faculty of Science building, home to the School of Earth, Environment & Society.' },
   'Life Sciences Building': { code: 'LSB', blurb: 'A science building connected directly to the McMaster University Medical Centre.' },
   'Psychology Building': { code: 'PC', blurb: 'Home of the Department of Psychology, Neuroscience & Behaviour, better known as PNB.' },
-  'Michael G. DeGroote Centre for Learning and Discovery': { code: 'MDCL', blurb: 'A Faculty of Health Sciences hub with research labs, a waterfall atrium and the giant 1305/1307 lecture hall used for big first-year courses.' },
+  'Michael G. DeGroote Centre for Learning and Discovery': { code: 'MDCL', blurb: 'A Faculty of Health Sciences hub with research labs, a waterfall atrium and the giant 1305/1307 lecture hall used for big first-year courses. You can go inside: use the north doors by the curved glass, put on a lab coat and try a titration.' },
   "McMaster Children's Hospital": { code: 'HSC', display: 'Health Sciences Centre', blurb: 'The huge Brutalist Health Sciences Centre by Eb Zeidler, home to McMaster University Medical Centre, McMaster Children’s Hospital and the Health Sciences Library.' },
   'David Braley Athletic Centre': { code: 'DBAC', built: 2007, blurb: 'A largely student-funded athletic centre with the Pulse fitness centre, a climbing and bouldering wall, squash courts and an indoor track.' },
   'Ivor Wynne Centre': { code: 'IWC', blurb: 'The indoor sports complex and home of Burridge Gymnasium. Named for Ivor Wynne, athletics director from 1948 to 1965.' },

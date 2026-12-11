@@ -13,6 +13,7 @@ const DEFAULTS = {
   },
   hours: 16.5,
   study: { mins: 0, sessions: 0, days: {}, len: 25 }, // focus sessions in Thode: minutes in all, sessions finished, minutes per day
+  lab: { runs: 0, best: -1, day: '', today: -1 }, // titrations in MDCL: how many, best mark out of 12, best mark on that day
 };
 
 export function loadSave() {

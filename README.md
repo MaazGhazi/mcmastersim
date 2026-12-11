@@ -10,7 +10,8 @@ A walkable, 1:1 stylised McMaster University campus in your browser: University 
 - **Walk through University Hall's archway**, up real stairs and past 100+ doorways placed where OpenStreetMap has the building entrances.
 - **Make your student card**: name, faculty, a MacID generated from your name, and your look (skin, hair, hoodie/tee/jacket/coveralls, colours, backpack, glasses, toque, headphones).
 - **Go inside Thode Library and study**: walk in through the east doors to a (stylised) main floor with reading tables, window carrels, the stacks, the Reactor Cafe and a lounge. Sit down, start a focus timer (15 to 90 minutes) and it keeps running while you work in another tab. Other players in the library see you studying, with the minutes left over your head, and can join your timer.
-- **Collect 24 Mac passport stamps** by visiting places students know: University Hall, Mills, Thode, the nuclear reactor, the Iron Ring, Centro, Bridges, The Phoenix, Willy Dog, a Timmies run, Man Releasing Eagles, Senator McMaster, Ron Joyce, the track, the DBAC, the Museum of Art, the bus terminal, Sassafras Point, Cootes Paradise, the Westdale Theatre, Westdale Village and the climbing gym.
+- **Do a lab in MDCL**: walk in by the curved glass atrium, put on a lab coat and goggles, and do a titration at a bench. Tap for a drop, hold to pour, and stop at the first faint pink that stays. You're marked on McMaster's 12-point scale, and going far past the end point ends badly for everyone nearby. Other players in the lab see your flask, your mark and the foam.
+- **Collect 26 Mac passport stamps** by visiting places students know: University Hall, Mills, Thode, the nuclear reactor, the Iron Ring, Centro, Bridges, The Phoenix, Willy Dog, a Timmies run, Man Releasing Eagles, Senator McMaster, Ron Joyce, the track, the DBAC, the Museum of Art, the bus terminal, Sassafras Point, Cootes Paradise, the Westdale Theatre, Westdale Village and the climbing gym.
 - **Read about buildings and places** (press E near them), with sourced write-ups for 50+ campus buildings.
 - **Use the campus map** (M): search by name or building code (JHE, MDCL, KTH…), click a building, and fast-travel there. Click a building or any spot, or press **Street View here**, to open the real place in Google Street View in a new tab.
 - **Sit on benches, grab a Hamilton Bike Share bike, and annoy the geese.**
@@ -137,9 +138,15 @@ Five famous McMaster alumni stroll around campus near "their" building (`src/dat
 
 The McMaster University Bus Terminal has the GO 40 (with its long line), the GO 17 to Waterloo, and HSR 51 and 10 B-Line buses, each with people queueing at its platform (`src/world/transit.js`).
 
-## Inside Thode
+## Inside buildings
 
-Thode Library is the one building you can walk into (press E at its east doors). The inside is its own small scene, `src/world/thode.js`, laid out in the building's real spot on the map but drawn instead of the campus while you're in it, so a long study session is easy on a laptop. It is a stylised main floor, not a survey of the real one. `src/game/study.js` runs the focus timer on the wall clock (a worker keeps it ticking, and keeps telling the other players you're there, while the tab is in the background), keeps your minutes, sessions and day streak in the save, and `src/ui/study.js` is the card that shows the timer and who else is in the library. A finished session earns a passport stamp.
+What every interior shares (the room's walls, seats, camera and people, and a small kit of parts) is in `src/world/interior.js`; a new building extends `Interior` and gets an entry in `Game.interiors`.
+
+MDCL is `src/world/mdcl.js`. Its atrium, corridor and yellow wall follow the architect's published photos and sit where they really are, off the north doors; the teaching lab's look comes from a photo too, but its place and layout are made up. `src/game/lab.js` is the titration and `src/ui/lab.js` its card.
+
+### Thode
+
+Press E at Thode Library's east doors to walk in. The inside is its own small scene, `src/world/thode.js`, laid out in the building's real spot on the map but drawn instead of the campus while you're in it, so a long study session is easy on a laptop. It is a stylised main floor, not a survey of the real one. `src/game/study.js` runs the focus timer on the wall clock (a worker keeps it ticking, and keeps telling the other players you're there, while the tab is in the background), keeps your minutes, sessions and day streak in the save, and `src/ui/study.js` is the card that shows the timer and who else is in the library. A finished session earns a passport stamp.
 
 ## Multiplayer (experimental)
 

@@ -469,7 +469,7 @@ export class Missions {
   renderTracker() {
     const g = this.game, a = this.active, p = g.player.pos;
     const dist = (q) => (q ? `${Math.max(0, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / 5) * 5)} m` : '');
-    if (!a) return g.hud.setTracker(this.guide ? { head: 'On your way', text: 'Walk to Thode Library’s doors', sub: dist(this.guide) } : null);
+    if (!a) return g.hud.setTracker(this.guide ? { head: 'On your way', text: this.guide.text, sub: dist(this.guide) } : null);
     if (a.kind === 'story') {
       const st = a.m.steps[a.step];
       const left = a.limit ? Math.max(0, a.limit - a.t) : null;

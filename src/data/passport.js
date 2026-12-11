@@ -4,6 +4,7 @@
 //   { art: '<OSM name>' }        within `r` metres of that artwork
 //   { place: '<name prefix>' }   inside that named area
 //   { near: [lat, lon], r }      within r metres of a point
+//   { study: 1 }, { lab: 7 }     a focus session finished in Thode; that mark or better in MDCL's lab
 //   { swim: true }               in the water
 // `code` is what's printed on the stamp.
 export const PASSPORT = [
@@ -11,6 +12,7 @@ export const PASSPORT = [
   { id: 'study-in-mills', title: 'Hit the books at Mills Library', code: 'MML', description: 'Settle in at Mills Memorial Library, the library for the humanities and social sciences.', target: { building: 'Mills Memorial Library' } },
   { id: 'grind-at-thode', title: 'Grind out a study session at Thode', code: 'THODE', description: 'Camp out in the science and engineering library, then refuel at the Reactor Cafe inside.', target: { building: 'H.G. Thode Library of Science & Engineering' } },
   { id: 'focus-at-thode', title: 'Finish a focus session inside Thode', code: 'FOCUS', description: 'Walk in through Thode’s doors, find a seat, start a focus timer and see it through to the end.', target: { study: 1 } },
+  { id: 'lab-at-mdcl', title: 'Pass a lab in MDCL', code: 'LAB', description: 'Put on a lab coat in MDCL’s teaching lab and get at least 7 out of 12 (a B-) on a titration.', target: { lab: 7 } },
   { id: 'find-the-reactor', title: 'Find the campus nuclear reactor', code: 'MNR', description: 'Track down the McMaster Nuclear Reactor, the Commonwealth’s first university-based research reactor when it opened in 1959.', target: { building: 'McMaster Nuclear Reactor' } },
   { id: 'spot-the-iron-ring', title: 'Spot the giant Iron Ring', code: 'JHE', description: 'Find the giant iron ring sculpture outside the John Hodgins Engineering Building.', target: { art: 'The Iron Ring', r: 14 } },
   { id: 'hang-out-at-the-student-centre', title: 'Hang out at the Student Centre', code: 'MUSC', description: 'Kill time between classes at the Student Centre, home to La Piazza and TwelvEighty.', target: { building: 'McMaster University Student Centre' } },

@@ -18,6 +18,7 @@ import { Menus } from '../ui/menus.js';
 import { MissionsView } from '../ui/missions.js';
 import { PassportView } from '../ui/passport.js';
 import { StudyPanel } from '../ui/study.js';
+import { LabPanel } from '../ui/lab.js';
 import { TitleScreen } from '../ui/title.js';
 import { TouchControls } from '../ui/touch.js';
 import { clamp, flatCentroid, pointInFlatRing } from '../util/math.js';
@@ -27,12 +28,14 @@ import { Alumni } from '../world/alumni.js';
 import { buildBillboards } from '../world/billboard.js';
 import { Life } from '../world/life.js';
 import { THODE, ThodeInterior } from '../world/thode.js';
+import { MDCL, MdclInterior } from '../world/mdcl.js';
 import { loadWorldData, World } from '../world/World.js';
 import { Input } from './input.js';
 import { Missions } from './missions.js';
 import { Multiplayer } from './multiplayer.js';
 import { loadSave, writeSave } from './save.js';
 import { countPlay, fetchStats } from './stats.js';
+import { Lab } from './lab.js';
 import { Study } from './study.js';
 import { Snowballs } from './snowballs.js';
 
@@ -104,8 +107,13 @@ export class Game {
     this.alumni = new Alumni(w, this.life, ALUMNI);
     this.scene.add(this.alumni.group);
     this.player.extraCollide = (pos) => this.inside || (this.life.collide(pos), this.alumni.collide(pos));
-    this.inside = null; // the building interior we're in (Thode), when we are
-    this.thodeDoor = this.findThodeDoor();
+    this.inside = null; // the building interior we're in, when we are
+    // the buildings you can walk into, by the letter other players' games know them by (each room is laid out for doors that face its way)
+    this.interiors = {
+      t: { name: 'Thode Library', door: this.findDoor(THODE, (e) => e[2] >= 0.7), Room: ThodeInterior, room: null },
+      m: { name: 'MDCL', door: this.findDoor(MDCL, (e) => e[3] <= -0.95), Room: MdclInterior, room: null },
+    };
+    this.thodeDoor = this.interiors.t.door;
     this.others = new Multiplayer(this);
     this.snowballs = new Snowballs(this);
     this.rig = new CameraRig(this.camera, w);
@@ -129,6 +137,8 @@ export class Game {
     this.ui.appendChild(this.fade);
     this.study = new Study(this);
     this.studyPanel = new StudyPanel(this.hud.el, this);
+    this.lab = new Lab(this);
+    this.labPanel = new LabPanel(this.hud.el, this);
     this.setupPassport();
     this.missions = new Missions(this);
     this.missionsView = new MissionsView(this.ui, this);
@@ -182,30 +192,29 @@ export class Game {
     return { x: p.x, z: p.z, heading: Math.atan2(tx - p.x, tz - p.z) };
   }
 
-  // ------------------------------------------------------------------------------------------------ inside Thode
-  /** Thode's front doors on the map (in its east face), which is where you walk in. */
-  findThodeDoor() {
-    const w = this.world, b = w.buildings.find((x) => x.name === THODE);
-    const e = b && (w.data.entrances || []).find((d) => d[5] === b.index);
-    if (!e || e[2] < 0.7) return null; // the room is laid out for doors that face east
-    return { x: e[0], z: e[1], nx: e[2], nz: e[3] };
+  // ------------------------------------------------------------------------------------------------ going inside
+  /** A building's doors on the map, which is where you walk in. */
+  findDoor(name, facing) {
+    const w = this.world, b = w.buildings.find((x) => x.name === name);
+    const e = b && (w.data.entrances || []).find((d) => d[5] === b.index && facing(d));
+    return e ? { x: e[0], z: e[1], nx: e[2], nz: e[3] } : null;
   }
 
-  async enterThode() {
-    const d = this.thodeDoor, p = this.player;
+  async enter(code) {
+    const it = this.interiors[code], d = it.door, p = this.player;
     if (!d || this.inside || this.switching || this.state !== 'play') return;
     this.switching = true;
     this.fade.style.opacity = '1';
     await new Promise((r) => setTimeout(r, 260));
     try {
-      this.thode ||= new ThodeInterior(this, d, this.world.groundHeight(d.x + d.nx * 1.5, d.z + d.nz * 1.5)); // built the first time you walk in
+      it.room ||= new it.Room(this, d, this.world.groundHeight(d.x + d.nx * 1.5, d.z + d.nz * 1.5)); // built the first time you walk in
     } catch (e) {
       console.error(e);
       this.fade.style.opacity = '0';
       this.switching = false;
-      return this.hud.toast('Thode’s doors are stuck. Try again in a bit.');
+      return this.hud.toast(`The doors to ${it.name} are stuck. Try again in a bit.`);
     }
-    const t = (this.inside = this.thode), s = t.spawn();
+    const t = (this.inside = it.room), s = t.spawn();
     t.setQuality(this.save.settings.quality);
     this.hud.setAnnouncement(null);
     this.missions.endGuide();
@@ -222,11 +231,12 @@ export class Game {
     this.switching = false;
   }
 
-  /** Back to the campus, straight away. outside: stand in front of Thode's doors (otherwise the caller puts you somewhere). */
+  /** Back to the campus, straight away. outside: stand in front of the doors (otherwise the caller puts you somewhere). */
   leaveInterior(outside = true) {
     if (!this.inside) return;
-    const d = this.thodeDoor, p = this.player;
+    const d = this.inside.door, p = this.player;
     this.study.leave();
+    this.lab.leave();
     this.inside = null;
     this.scene.add(p.object);
     p.world = this.rig.world = this.world;
@@ -240,7 +250,7 @@ export class Game {
     this.world.update(0, p.pos, this.camera.position);
   }
 
-  async exitThode() {
+  async exitBuilding() {
     if (!this.inside || this.switching) return;
     this.switching = true;
     this.fade.style.opacity = '1';
@@ -358,6 +368,7 @@ export class Game {
       const x = (t.near[1] - d.origin.lon) * M_LON, z = -(t.near[0] - d.origin.lat) * M_LAT;
       return { at: () => ({ x, z }), test: (p) => Math.hypot(x - p.x, z - p.z) < t.r };
     }
+    if (t.lab) return this.interiors.m.door ? { at: () => this.interiors.m.door, test: () => this.lab.stats.best >= t.lab } : null;
     if (t.study) return this.thodeDoor ? { at: () => this.thodeDoor, test: () => this.study.stats.sessions > 0 } : null;
     if (t.swim) return { at: () => null, test: () => this.player.mode === 'swim' };
     if (t.share) return w.props.shares.length ? { at: near(w.props.shares), test: () => this.player.mode === 'bike' } : null;
@@ -505,7 +516,7 @@ export class Game {
 
   /** What's new, once each time someone joins, with a way to get there. */
   showAnnouncement() {
-    const a = ANNOUNCEMENT, d = this.thodeDoor;
+    const a = ANNOUNCEMENT, d = this.interiors[a?.into]?.door;
     if (!a || !d || this.announced) return;
     this.announced = true;
     const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
@@ -518,8 +529,8 @@ export class Game {
       },
       onGuide: () => {
         close();
-        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5 };
-        this.hud.toast('Follow the gold beam to Thode’s doors', 4000);
+        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: `Walk to the doors of ${this.interiors[a.into].name}` };
+        this.hud.toast(`Follow the gold beam to ${this.interiors[a.into].name}`, 4000);
       },
       onClose: close,
     });
@@ -687,7 +698,7 @@ export class Game {
     this.post.enabled = q !== 'low';
     U.uWinDetail.value = q === 'low' ? 0 : 1;
     this.post.setMSAA(q === 'high');
-    this.thode?.setQuality(q);
+    for (const it of Object.values(this.interiors)) it.room?.setQuality(q);
     const size = q === 'high' ? 4096 : 2048;
     if (this.sky.sun.shadow.mapSize.x !== size) {
       this.sky.sun.shadow.mapSize.set(size, size);
@@ -721,13 +732,15 @@ export class Game {
       if (d < bd) (bd = d), (best = it);
     };
     if (this.inside) {
-      // in the library: seats, the way out (and nothing at all while a focus timer runs: the card has the button)
+      // seats, the way out (and nothing at all during a focus timer or at a lab bench: the card has the buttons)
+      if (this.lab.station) return null;
       if (this.player.mode === 'sit') return this.study.focusing ? null : { type: 'stand', text: 'Stand up' };
       return this.inside.interaction(p);
     }
     if (this.player.mode === 'sit') return { type: 'stand', text: 'Stand up' };
-    const td = this.thodeDoor;
-    if (td && this.player.mode !== 'swim' && Math.hypot(td.x + td.nx * 0.8 - p.x, td.z + td.nz * 0.8 - p.z) < 3.4) consider(-1, { type: 'enter', text: 'Go inside Thode Library' });
+    for (const [into, { door: d, name }] of Object.entries(this.interiors)) {
+      if (d && this.player.mode !== 'swim' && Math.hypot(d.x + d.nx * 0.8 - p.x, d.z + d.nz * 0.8 - p.z) < 3.4) consider(-1, { type: 'enter', into, text: `Go inside ${name}` });
+    }
     if (this.player.mode !== 'swim') {
       for (const b of w.props.benches) {
         const d = Math.hypot(b.x - p.x, b.z - p.z);
@@ -761,9 +774,11 @@ export class Game {
     else if (it.type === 'stand') {
       if (this.study.seat) this.study.stand();
       else this.player.stand();
-    } else if (it.type === 'enter') this.enterThode();
-    else if (it.type === 'leave') this.exitThode();
-    else if (it.type === 'seat') this.study.sit(it.seat);
+    } else if (it.type === 'enter') this.enter(it.into);
+    else if (it.type === 'leave') this.exitBuilding();
+    else if (it.type === 'coat') this.lab.rack();
+    else if (it.type === 'station') this.lab.work(it.station);
+    else if (it.type === 'seat') this.inside.code === 't' ? this.study.sit(it.seat) : this.player.sitAt(it.seat);
     else if (it.type === 'share') {
       this.player.toggleBike();
     } else if (it.type === 'info') {
@@ -802,7 +817,7 @@ export class Game {
     if (this.state === 'play') {
       if (inp.hit('KeyM')) this.openMap();
       else if (inp.hit('KeyJ')) this.openPassport();
-      else if (inp.hit('KeyC') && !this.study.seat) this.openCard();
+      else if (inp.hit('KeyC') && !this.study.seat && !this.lab.station) this.openCard();
       else if (inp.hit('KeyQ')) this.openMissions();
       if (inp.hit('KeyR')) this.missions.retry();
       if (inp.hit('KeyB') && !this.inside) {
@@ -834,6 +849,7 @@ export class Game {
     if (this.state === 'play') {
       p.update(dt, inp, this.rig.yaw);
       this.rig.update(dt, inp, p);
+      this.lab.camera(this.camera);
       this.missions.update(dt);
     } else if (this.state === 'card') {
       inp.enabled = true;
@@ -844,15 +860,17 @@ export class Game {
       p.char.animate(dt, { speed: 0, mode: 'walk' });
       this.rig.update(dt, inp, p);
     } else {
-      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk', study: p.studyPose });
+      if (this.state !== 'title') p.char.animate(dt, { speed: 0, mode: p.mode === 'sit' ? 'sit' : p.mode === 'bike' ? 'bike' : 'walk', study: p.studyPose, lab: p.working });
       inp.takeLook();
       inp.takeWheel();
       this.rig.update(dt, inp, p);
+      if (this.state !== 'title') this.lab.camera(this.camera);
     }
 
     const focus = this.state === 'title' ? this.rig.fly.center : p.pos;
     const inside = this.inside;
     this.study.update();
+    this.lab.update(dt);
     if (!inside) {
       this.world.update(dt, focus, this.camera.position);
       this.life.update(dt, p, U.uNight.value, this.camera, this.hours);
@@ -865,11 +883,17 @@ export class Game {
 
     if (this.state === 'play' || this.state === 'map' || this.state === 'passport' || this.state === 'missions' || this.state === 'pause' || this.state === 'settings') this.updateHud(dt);
 
-    if (inside) {
+    if (inside?.code === 'm') {
+      // what's in everyone's flasks
+      const L = this.lab, mine = L.run || L.result, work = L.station && mine ? [{ station: L.station.i, vol: mine.vol, pink: mine.pink }] : [];
+      for (const r of this.others.remote.values()) if (r.inside === 'm' && r.lab?.phase) work.push(r.lab);
+      inside.update(dt, work);
+      this.renderer.toneMappingExposure = 1;
+    } else if (inside) {
       // everyone at a desk with a focus timer on gets a laptop in front of them
       const studying = this.study.focusing ? [this.study.seat] : [];
       for (const r of this.others.remote.values()) {
-        const s = r.inside && r.mode === 'sit' && r.study?.kind === 'focus' && inside.seats[r.study.seat];
+        const s = r.inside === 't' && r.mode === 'sit' && r.study?.kind === 'focus' && inside.seats[r.study.seat];
         if (s && Math.hypot(r.to.x - s.wx, r.to.z - s.wz) < 0.6) studying.push(s);
       }
       inside.update(dt, studying);
@@ -896,7 +920,7 @@ export class Game {
           d = { ...d, title: info.title, sub: info.code || '' };
         }
         if (p.mode === 'swim') d = { title: 'Cootes Paradise', sub: '', kind: 'water', note: 'Swimming. Probably not recommended.' };
-        if (this.inside) d = { ...d, note: 'Inside, on the main floor' };
+        if (this.inside) d = { ...d, title: this.inside.name, note: this.inside.where || this.inside.whereAt(p.pos) };
         this.hud.setWhere(d);
       }
       if ((T.interact -= dt) < 0) {
@@ -921,6 +945,7 @@ export class Game {
     } else this.hud.setPrompt(null);
     this.hud.drawMinimap(this.minimapBitmap, w.bounds, p.pos.x, p.pos.z, this.rig.yaw, 1, this.passportMarkers().filter((m) => !m.got), this.others.positions(), this.missions.goal());
     this.studyPanel.update(dt);
+    this.labPanel.update(dt);
     if (this.save.settings.labels && this.state === 'play' && !this.inside) {
       if ((T.labels -= dt) < 0) {
         T.labels = 0.25;

@@ -484,3 +484,15 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--maroon);
 .news .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .news .btn { padding: 8px 14px; }
 .news .close-x { top: 8px; right: 8px; width: 34px; height: 34px; background: rgb(255 255 255 / 0.12); }
+
+/* ---------------------------------------------------------------- MDCL's lab (on the study card) */
+.study.gone { display: none; }
+.study.lab:not(.gone) ~ .tagboard:not(.raceboard) { top: auto; bottom: calc(300px + var(--safe-b)); }
+.study.lab .read { display: flex; align-items: center; gap: 12px; }
+.study.lab .swatch { width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgb(251 248 242 / 0.6); background: #dcebf0; }
+.study.lab .time small, .study.lab .done small { font-size: 22px; font-weight: 600; }
+.study.lab .sub.big { min-height: 20px; }
+.study.lab .btn.gold { touch-action: none; user-select: none; -webkit-user-select: none; }
+.study.lab .btn.join:disabled { opacity: 0.45; }
+.study.lab .btn .k { margin-left: 8px; }
+.study .linky { padding: 0; border: 0; background: none; color: var(--gold-soft); font: inherit; text-decoration: underline; cursor: pointer; }

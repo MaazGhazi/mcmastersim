@@ -22,7 +22,7 @@ export class StudyPanel {
   others() {
     const now = performance.now(), out = [];
     for (const [id, r] of this.game.others.remote) {
-      if (!r.inside) continue;
+      if (r.inside !== 't') continue;
       const secs = r.study ? Math.max(0, (r.study.end - now) / 1000) : 0;
       out.push({ id, name: r.name, kind: secs > 0 ? r.study.kind : null, secs, mins: r.study?.mins || 0 });
     }
@@ -30,7 +30,7 @@ export class StudyPanel {
   }
 
   update(dt) {
-    const g = this.game, st = g.study, show = !!g.inside || !!st.session;
+    const g = this.game, st = g.study, show = g.inside?.code === 't' || !!st.session;
     this.el.classList.toggle('off', !show);
     if (!show) return void (this.key = '');
     const s = st.session, others = this.others();

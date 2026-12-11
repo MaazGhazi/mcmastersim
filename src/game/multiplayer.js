@@ -31,6 +31,7 @@ function activityText(name, m) {
     const n = Number(m.x);
     return Number.isInteger(n) && n >= 5 && n <= 180 && `${name} started a ${n}-minute focus session in Thode`;
   }
+  if (m.a === 'lab') return m.x === '12' ? `${name} got a perfect 12 in the MDCL lab` : m.x === 'boom' && `${name} blew up a titration in MDCL. There is pink foam everywhere`;
   if (m.a === 'challenge') return `${name} found today’s Golden Duck`;
   if (m.a === 'daily') return `${name} finished today’s daily missions`;
   return null;
@@ -548,14 +549,19 @@ export class Multiplayer {
     r.tagOn = m.g === 1;
     if (!(r.itGrace > 0)) r.it = r.tagOn && m.it === 1;
     r.secs = num(m.t, 0, 1e6) ?? 0;
-    // inside Thode, and maybe with a focus timer running: [seconds left, length in minutes, seat, 0 focus / 1 break]
+    // inside a building (t: Thode, m: MDCL), and maybe with a focus timer running: [seconds left, length in minutes, seat, 0 focus / 1 break]
     const wasIn = r.inside;
-    r.inside = m.in === 't';
+    r.inside = m.in === 't' || m.in === 'm' ? m.in : false;
     if (r.inside !== wasIn) r.char.root.position.copy(r.to);
     const sd = Array.isArray(m.sd) ? m.sd : null, left = sd && num(sd[0], 0, 4 * 3600);
     const had = !!r.study;
     r.study = left > 0 ? { end: performance.now() + left * 1000, mins: Math.round(num(sd[1], 1, 240) ?? 25), seat: Number.isInteger(sd[2]) ? sd[2] : -1, kind: sd[3] === 1 ? 'break' : 'focus' } : null;
     if (had !== !!r.study) r.tagStyle = null;
+    // in MDCL's lab: [coat, place, mL × 100, pink × 100, 0 idle | 1 working | 2 done | 3 erupted, mark]
+    const lb = r.inside === 'm' && Array.isArray(m.lb) ? m.lb : null, before = r.lab?.phase;
+    r.lab = lb && { coat: num(lb[0], 0, 2) === 2 ? 2 : lb[0] === 1 ? 1 : 0, station: Number.isInteger(lb[1]) ? lb[1] : -1, vol: (num(lb[2], 0, 5000) ?? 0) / 100, pink: (num(lb[3], 0, 100) ?? 0) / 100, phase: [1, 2, 3].includes(lb[4]) ? lb[4] : 0, mark: Number.isInteger(lb[5]) && lb[5] >= 0 && lb[5] <= 12 ? lb[5] : 0 };
+    r.char.setCoat(r.lab?.coat || 0);
+    if (r.lab?.phase === 3 && before === 1 && this.game.inside?.code === 'm') this.game.inside.boom(r.lab.station);
     if (r.tagOn && !was.startsWith('true') && this.tag.on) hud.addChat({ note: true, text: `${r.name} joined tag` });
     if (`${r.tagOn}${r.it}` !== was || !r.tagStyle) this.refreshTags();
   }
@@ -564,7 +570,7 @@ export class Multiplayer {
     const char = new Character(look, { bike: true, detail: 0.8 });
     char.root.position.set(x, y, z);
     this.group.add(char.root);
-    const r = { char, tag: null, tagStyle: null, name: look.name, lookKey: lookKey(look), to: new THREE.Vector3(x, y, z), h: 0, mode: 'walk', speed: 0, seen: 0, tagOn: false, it: false, secs: 0, inside: false, study: null };
+    const r = { char, tag: null, tagStyle: null, name: look.name, lookKey: lookKey(look), to: new THREE.Vector3(x, y, z), h: 0, mode: 'walk', speed: 0, seen: 0, tagOn: false, it: false, secs: 0, inside: false, study: null, lab: null };
     this.remote.set(id, r);
     this.game.hud?.addChat({ note: true, text: `${look.name} is on campus` });
     return r;
@@ -605,10 +611,10 @@ export class Multiplayer {
         this.drop(id);
         continue;
       }
-      // people inside Thode are drawn in the library, and only for those who are in there too
-      const parent = r.inside && here ? here.scene : this.group;
+      // people inside a building are drawn in there, and only for those who are in there too
+      const same = (r.inside || null) === (here?.code || null), parent = same && here ? here.scene : this.group;
       if (r.char.root.parent !== parent) parent.add(r.char.root);
-      r.char.root.visible = r.inside === !!here;
+      r.char.root.visible = same;
       if (r.bubble && (r.bubbleT -= dt) < 0) (freeSprite(r.bubble), (r.bubble = null));
       const root = r.char.root;
       const far = root.position.distanceToSquared(r.to) > 30 * 30;
@@ -619,7 +625,7 @@ export class Multiplayer {
         root.position.z = damp(root.position.z, r.to.z, 9, dt);
       }
       root.rotation.y = dampAngle(root.rotation.y, r.h, 10, dt);
-      if (root.visible) r.char.animate(dt, { speed: r.speed, mode: r.mode, turn: 0, vy: 0, study: !!(here && r.mode === 'sit' && r.study?.kind === 'focus' && here.seats[r.study.seat]?.desk) });
+      if (root.visible) r.char.animate(dt, { speed: r.speed, mode: r.mode, turn: 0, vy: 0, study: !!(here && r.mode === 'sit' && r.study?.kind === 'focus' && here.seats[r.study.seat]?.desk), lab: r.lab?.station >= 0 && r.lab.phase > 0 });
     }
     const g = this.game, p = g.player;
     if (g.state === 'title') return;
@@ -629,7 +635,7 @@ export class Multiplayer {
     // us: a few times a second while moving, once a second standing still
     const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
     const T = this.tag;
-    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${T.on},${T.it},${g.inside ? 1 : 0},${g.study?.session?.end || 0}`;
+    const state = `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.heading.toFixed(2)},${mode},${T.on},${T.it},${g.inside ? 1 : 0},${g.study?.session?.end || 0},${g.lab?.wire()}`;
     this.since += dt;
     if (this.since < (state !== this.last ? 1 / SEND_HZ : 1 / IDLE_HZ)) return;
     this.last = state;
@@ -644,7 +650,9 @@ export class Multiplayer {
     const mode = p.mode === 'walk' && !p.grounded && p.airTime > 0.12 ? 'air' : p.mode;
     const msg = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], h: +p.heading.toFixed(3), m: mode, s: +p.speed.toFixed(1) };
     if (T.on) (msg.g = 1), (msg.it = T.it ? 1 : 0), (msg.t = Math.round(T.secs));
-    if (g.inside) msg.in = 't';
+    if (g.inside) msg.in = g.inside.code;
+    const lb = g.inside && g.lab?.wire();
+    if (lb) msg.lb = lb;
     const sd = g.study?.wire();
     if (sd) msg.sd = sd;
     if (this.seq++ % LOOK_EVERY === 0) msg.l = p.char.look;
