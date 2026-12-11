@@ -231,9 +231,14 @@ export class Study {
     this.tick();
   }
 
-  /** What the others are told: [seconds left, length in minutes, seat, 0 focus / 1 break]. */
+  /** Minutes studied today, counting the session that's running. */
+  todayNow() {
+    return this.today() + (this.focusing ? this.minutesIn(true) : 0);
+  }
+
+  /** What the others are told: [seconds left, length in minutes, seat, 0 focus / 1 break, minutes studied today]. */
   wire() {
     const s = this.session;
-    return s ? [Math.round(this.remaining), s.total, this.seat ? this.seat.i : -1, s.kind === 'focus' ? 0 : 1] : null;
+    return s ? [Math.round(this.remaining), s.total, this.seat ? this.seat.i : -1, s.kind === 'focus' ? 0 : 1, this.todayNow()] : null;
   }
 }

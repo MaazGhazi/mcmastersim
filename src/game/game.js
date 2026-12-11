@@ -841,10 +841,10 @@ export class Game {
       return this.inside.interaction(p);
     }
     if (this.player.mode === 'sit') return { type: 'stand', text: 'Stand up' };
-    // DJ Mingz's set on BSB Field: read about it at the front, dance anywhere in the crowd
+    // DJ Migz's set on BSB Field: read about it at the front, dance anywhere in the crowd
     const C = this.concert;
     if (this.player.dancing) return { type: 'dance', text: 'Switch up your moves' };
-    if (C.nearStage(p)) consider(-0.6, { type: 'info', text: 'Read about DJ Mingz', info: { title: 'DJ Mingz', meta: 'Live on BSB Field', blurb: 'DJ Mingz has the decks on BSB Field. Get in the crowd and press E to dance, and press it again to switch up your moves. Everyone dances to the same beat, so you’ll be in time with whoever’s next to you.', anchor: C.anchor } });
+    if (C.nearStage(p)) consider(-0.6, { type: 'info', text: 'Read about DJ Migz', info: { title: 'DJ Migz', meta: 'Live on BSB Field', blurb: 'DJ Migz has the decks on BSB Field. Get in the crowd and press E to dance, and press it again to switch up your moves. Everyone dances to the same beat, so you’ll be in time with whoever’s next to you.', anchor: C.anchor } });
     else if (this.player.mode === 'walk' && C.inCrowd(p)) consider(-0.5, { type: 'dance', text: 'Dance' });
     for (const [into, { door: d, name }] of Object.entries(this.interiors)) {
       if (d && this.player.mode !== 'swim' && Math.hypot(d.x + d.nx * 0.8 - p.x, d.z + d.nz * 0.8 - p.z) < 3.4) consider(-1, { type: 'enter', into, text: `Go inside ${name}` });

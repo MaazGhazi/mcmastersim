@@ -6,7 +6,7 @@ import { box, cyl, GOLD, MAROON } from './interior.js';
 import { randomLook } from './life.js';
 
 /**
- * DJ Mingz, live on BSB Field: a stage on the clear patch at the field's south-east corner, a crowd dancing in front of
+ * DJ Migz, live on BSB Field: a stage on the clear patch at the field's south-east corner, a crowd dancing in front of
  * it, more people wandering over to join, and anyone can walk into the crowd and dance (E). No sound: just the look of
  * it, everyone bouncing on the same beat (the beat comes off the wall clock, so it's the same beat in every game).
  *
@@ -20,7 +20,7 @@ const N_DANCERS = 30;
 const at = (lx, lz) => ({ x: FRONT[0] + lx, z: FRONT[1] + lz });
 const local = (x, z) => ({ x: x - FRONT[0], z: z - FRONT[1] });
 
-export const DJ = 'DJ Mingz';
+export const DJ = 'DJ Migz';
 
 /** Nothing on the map stands where the stage is: drop the trees and street furniture there. (Before the world is built.) */
 export function addConcert(data) {
@@ -34,7 +34,7 @@ export function addConcert(data) {
   for (const key of Object.keys(data.props)) if (Array.isArray(data.props[key])) data.props[key] = data.props[key].filter((p) => !Array.isArray(p) || !clear(p[0], p[1]));
 }
 
-/** The big screen at the back of the stage: DJ MINGZ over colour that rolls along and flashes on the beat. */
+/** The big screen at the back of the stage: DJ MIGZ over colour that rolls along and flashes on the beat. */
 function screenMaterial() {
   const c = document.createElement('canvas');
   c.width = 1024;
@@ -46,7 +46,7 @@ function screenMaterial() {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = '800 190px "Barlow Condensed", "Barlow", sans-serif';
-  g.fillText('DJ MINGZ', 512, 170, 980);
+  g.fillText('DJ MIGZ', 512, 170, 980);
   g.font = '700 54px "Barlow Condensed", "Barlow", sans-serif';
   g.fillText('LIVE ON BSB FIELD', 512, 320, 900);
   const tex = new THREE.CanvasTexture(c);
@@ -228,7 +228,7 @@ export class Concert {
   // ------------------------------------------------------------------------------------------------ the people
   people() {
     const rnd = (this.rnd = mulberry32(Math.floor(Date.now() / 864e5) * 131 + 7));
-    // DJ Mingz behind the decks, headphones on
+    // DJ Migz behind the decks, headphones on
     const dj = (this.dj = new Character({ skin: 3, hair: 'short', hairCol: 0, top: 'hoodie', topCol: '#141517', pants: '#1b1b1d', shoes: '#ece8df', backpack: false, glasses: false, toque: false }, { bike: false, detail: 0.9 }));
     dj.root.position.set(0, DH, -3.3);
     const phones = new THREE.Mesh(
@@ -240,7 +240,7 @@ export class Concert {
       new THREE.MeshStandardMaterial({ color: '#1d1e20', roughness: 0.4 }),
     );
     dj.B.head.add(phones);
-    dj.root.add(nameSprite('DJ MINGZ'));
+    dj.root.add(nameSprite('DJ MIGZ'));
     this.group.add(dj.root);
     // the crowd: spots spread over the area, closer together near the front
     this.dancers = [];
@@ -391,7 +391,7 @@ function bannerTexture() {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = '800 62px "Barlow Condensed", "Barlow", sans-serif';
-  g.fillText('BSB FIELD  ·  DJ MINGZ  ·  LIVE', 512, 58, 990);
+  g.fillText('BSB FIELD  ·  DJ MIGZ  ·  LIVE', 512, 58, 990);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

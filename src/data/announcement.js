@@ -6,7 +6,7 @@
  */
 export const ANNOUNCEMENT = {
   head: 'Live now',
-  title: 'DJ Mingz on BSB Field',
+  title: 'DJ Migz on BSB Field',
   text: 'There’s a stage on BSB Field and the crowd is going. Get in there and press E to dance (press it again to switch up your moves).',
   at: 'concert',
   how: 'Also new: walk-in Mills and Health Sciences libraries with focus timers, and a heads-up when people are studying.',

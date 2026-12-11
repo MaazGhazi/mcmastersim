@@ -33,7 +33,7 @@ function activityText(name, m) {
     return Number.isInteger(n) && n >= 5 && n <= 180 && `${name} started a ${n}-minute focus session in ${where}`;
   }
   if (m.a === 'lab') return m.x === '12' ? `${name} got a perfect 12 in the MDCL lab` : m.x === 'boom' && `${name} blew up a titration in MDCL. There is pink foam everywhere`;
-  if (m.a === 'dance') return `${name} is dancing at DJ Mingz’s set on BSB Field`;
+  if (m.a === 'dance') return `${name} is dancing at DJ Migz’s set on BSB Field`;
   if (m.a === 'challenge') return `${name} found today’s Golden Duck`;
   if (m.a === 'daily') return `${name} finished today’s daily missions`;
   return null;
@@ -442,12 +442,14 @@ export class Multiplayer {
     this.refreshTags();
   }
 
-  /** Name tags show who is playing tag (gold), who is IT (red), and who has a focus timer running in a library (green, with the minutes left). */
+  /** Name tags show who is playing tag (gold), who is IT (red), and who has a focus timer running in a library (green, with how long they've studied today). */
   refreshTags() {
     const now = performance.now();
     for (const r of this.remote.values()) {
       const style = r.tagOn ? (r.it ? 'it' : 'game') : r.study ? 'study' : 'plain';
-      const label = style !== 'study' ? r.name : `${r.name} · ${r.study.kind === 'break' ? 'break' : `${Math.max(1, Math.ceil((r.study.end - now) / 60000))} min`}`;
+      // studying: how long they've put in today (older games only say the minutes left on the timer)
+      const T = r.study?.today, today = T == null ? null : T < 60 ? `${T} min today` : `${Math.floor(T / 60)} h${T % 60 ? ` ${T % 60} min` : ''} today`;
+      const label = style !== 'study' ? r.name : `${r.name} · ${r.study.kind === 'break' ? (today ? `break · ${today}` : 'break') : today || `${Math.max(1, Math.ceil((r.study.end - now) / 60000))} min`}`;
       const key = style + label;
       if (key === r.tagStyle) continue;
       freeSprite(r.tag);
@@ -594,7 +596,7 @@ export class Multiplayer {
     if (r.inside !== wasIn) r.char.root.position.copy(r.to);
     const sd = Array.isArray(m.sd) ? m.sd : null, left = sd && num(sd[0], 0, 4 * 3600);
     const had = !!r.study;
-    r.study = left > 0 ? { end: performance.now() + left * 1000, mins: Math.round(num(sd[1], 1, 240) ?? 25), seat: Number.isInteger(sd[2]) ? sd[2] : -1, kind: sd[3] === 1 ? 'break' : 'focus' } : null;
+    r.study = left > 0 ? { end: performance.now() + left * 1000, mins: Math.round(num(sd[1], 1, 240) ?? 25), seat: Number.isInteger(sd[2]) ? sd[2] : -1, kind: sd[3] === 1 ? 'break' : 'focus', today: Number.isInteger(sd[4]) && sd[4] >= 0 && sd[4] <= 1440 ? sd[4] : null } : null;
     if (had !== !!r.study) r.tagStyle = null;
     // in MDCL's lab: [coat, place, mL × 100, pink × 100, 0 idle | 1 working | 2 done | 3 erupted, mark]
     const lb = r.inside === 'm' && Array.isArray(m.lb) ? m.lb : null, before = r.lab?.phase;
