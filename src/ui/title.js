@@ -1,6 +1,9 @@
 import { TRIVIA } from '../data/flavour.js';
 import { h, put } from './dom.js';
 
+/** Enter on these presses them, rather than starting the game. */
+const ownEnter = (e) => e.key === 'Enter' && e.stopPropagation();
+
 export class TitleScreen {
   constructor(root, game) {
     this.game = game;
@@ -66,14 +69,34 @@ export class TitleScreen {
   ready(hasCard) {
     this.el.classList.remove('loading');
     this.load.classList.add('hidden');
-    const g = this.game;
+    const g = this.game, o = g.others, guest = o.private && !o.host;
     put(this.menu,
-      h('button', { class: 'primary', onclick: () => g.play() }, hasCard ? 'Play' : 'Make your student card and play', h('kbd', {}, 'Enter')),
+      h('button', { class: 'primary', onclick: () => g.play() }, guest ? (hasCard ? 'Join your friend' : 'Make your student card and join') : hasCard ? 'Play' : 'Make your student card and play', h('kbd', {}, 'Enter')),
+      o.private ? this.friendBox(guest, hasCard) : h('button', { onclick: () => this.invite(hasCard), onkeydown: ownEnter }, 'Play with a friend'),
       hasCard ? h('button', { onclick: () => g.openCard() }, 'Edit your student card') : null,
       h('button', { onclick: () => g.openSettings() }, 'Settings'),
     );
     this.menu.classList.remove('hidden');
     this.menu.querySelector('button')?.focus();
+  }
+
+  /** Make (or re-send) the link to our own room. */
+  async invite(hasCard) {
+    const how = await this.game.inviteFriend();
+    if (this.game.state !== 'title') return;
+    this.ready(hasCard);
+    const msg = { copied: 'Link copied. Send it to your friend, then press Play.', shared: 'Sent! Press Play and they’ll show up next to you.', manual: 'Send this link to your friend, then press Play.' }[how];
+    this.menu.querySelector('.friend p').textContent = msg;
+  }
+
+  friendBox(guest, hasCard) {
+    const o = this.game.others;
+    const link = h('input', { readonly: true, value: o.link, 'aria-label': 'Link to your campus', onclick: () => link.select() });
+    const leave = h('button', { class: 'linky', onclick: () => (o.setRoom(false), this.ready(hasCard)), onkeydown: ownEnter }, 'Back to the main campus');
+    return h('div', { class: 'friend' },
+      h('p', { role: 'status' }, guest ? 'Your friend invited you to their own campus. You’ll start right next to them.' : 'This is your own campus. Friends who open the link start right next to you.'),
+      guest ? null : h('div', { class: 'row' }, link, h('button', { class: 'btn gold', onclick: () => this.invite(hasCard), onkeydown: ownEnter }, this.game.touch && navigator.share ? 'Share' : 'Copy link')),
+      leave);
   }
 
   show() {

@@ -48,6 +48,17 @@ const PREFIX = 'mcmaster-sim-fan/v1';
 const SEND_HZ = 8, IDLE_HZ = 1, LOOK_EVERY = 3, TIMEOUT = 10, MAX_REMOTE = 30;
 const MODES = new Set(['walk', 'bike', 'swim', 'sit', 'air']);
 const HEX = /^#[0-9a-f]{6}$/i;
+const CODE = 'abcdefghjkmnpqrstuvwxyz23456789'; // room names: nothing that looks like something else
+
+/** The room this tab made, if any (kept through a reload). Pass one to set it. */
+function hosting(room) {
+  try {
+    if (room != null) sessionStorage.setItem('mcsim-host', room);
+    return sessionStorage.getItem('mcsim-host') || '';
+  } catch {
+    return '';
+  }
+}
 
 // ------------------------------------------------------------------------------------------------ minimal MQTT 3.1.1
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -87,6 +98,7 @@ class Mqtt {
     try {
       ws = new WebSocket(BROKERS[this.broker % BROKERS.length], 'mqtt');
     } catch {
+      this.broker++;
       return this.again();
     }
     ws.binaryType = 'arraybuffer';
@@ -97,6 +109,8 @@ class Mqtt {
     };
     ws.onmessage = (e) => this.feed(new Uint8Array(e.data));
     ws.onclose = () => {
+      // a dropped connection goes back to the first relay, where everyone else is; one that never opened tries the next
+      this.broker = this.ready ? 0 : this.broker + 1;
       this.ready = false;
       clearInterval(this.ping);
       this.onState?.(false);
@@ -107,7 +121,6 @@ class Mqtt {
 
   again() {
     if (this.closed) return;
-    this.broker++;
     setTimeout(() => this.connect(), Math.min(15, this.retry) * 1000);
     this.retry *= 2;
   }
@@ -289,6 +302,8 @@ export class Multiplayer {
     const q = new URLSearchParams(location.search);
     this.enabled = q.get('online') !== '0';
     this.room = (q.get('room') || 'campus').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32) || 'campus';
+    this.host = hosting() === this.room; // we made this room (so friends come to us)
+    this.meetBy = 0; // until when to go and find the friend whose link we opened
     this.id = Math.random().toString(36).slice(2, 10);
     this.remote = new Map();
     this.since = 1;
@@ -302,6 +317,26 @@ export class Multiplayer {
     this.tag = { on: false, it: false, secs: 0, noBack: null, noBackT: 0, nobodyT: 0, boardT: 0 };
     this.myBubble = null;
     this.myBubbleT = 0;
+  }
+
+  /** In a room of our own, from "Play with a friend", rather than on the campus everyone shares. */
+  get private() {
+    return this.enabled && this.room !== 'campus';
+  }
+
+  get link() {
+    return `${location.origin}${location.pathname}?room=${this.room}`;
+  }
+
+  /** Move to a new room of our own, or back to the shared campus. The address changes too, so a reload stays here. */
+  setRoom(mine) {
+    this.stop();
+    this.online = false;
+    this.enabled = true;
+    this.room = mine ? Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => CODE[n % CODE.length]).join('') : 'campus';
+    this.host = mine;
+    hosting(mine ? this.room : '');
+    history.replaceState(null, '', mine ? this.link : location.pathname);
   }
 
   get count() {
@@ -318,6 +353,7 @@ export class Multiplayer {
       if (on) (this.since = 1), (this.seq = 0);
     });
     this.net.subscribe(`${base}/+`);
+    this.meetBy = this.private && !this.host ? performance.now() + 120000 : 0;
     addEventListener('pagehide', () => this.stop());
   }
 
@@ -573,6 +609,7 @@ export class Multiplayer {
     const r = { char, tag: null, tagStyle: null, name: look.name, lookKey: lookKey(look), to: new THREE.Vector3(x, y, z), h: 0, mode: 'walk', speed: 0, seen: 0, tagOn: false, it: false, secs: 0, inside: false, study: null, lab: null };
     this.remote.set(id, r);
     this.game.hud?.addChat({ note: true, text: `${look.name} is on campus` });
+    if (this.private && !this.meetBy) this.game.hud?.toast(`${look.name} is here!`, 4000);
     return r;
   }
 
@@ -600,6 +637,12 @@ export class Multiplayer {
     if (this.myBubble && (this.myBubbleT -= dt) < 0) (freeSprite(this.myBubble), (this.myBubble = null));
     if (!this.net) return;
     const here = this.game.inside || null, now = performance.now();
+    // we opened a friend's link: start next to them, once we hear where they are
+    if (this.meetBy && this.remote.size && this.game.state === 'play') {
+      const friend = now < this.meetBy && [...this.remote.values()][0];
+      this.meetBy = 0;
+      if (friend) this.game.goToFriend(friend);
+    }
     // the minutes left on the green name tags
     if ((this.tagT = (this.tagT || 0) - dt) < 0) (this.tagT = 1), this.refreshTags();
     // others: glide towards where they last said they were

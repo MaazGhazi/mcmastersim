@@ -204,7 +204,7 @@ export class HUD {
       h('div', { class: 'ti' }, v.title),
       h('p', {}, v.text),
       h('p', { class: 'how' }, v.how),
-      h('div', { class: 'btns' }, h('button', { class: 'btn gold', onclick: v.onGo }, 'Take me there'), h('button', { class: 'btn quiet', onclick: v.onGuide }, 'I’ll walk, show me the way')),
+      h('div', { class: 'btns' }, h('button', { class: 'btn gold', onclick: v.onGo }, v.go || 'Take me there'), v.onGuide ? h('button', { class: 'btn quiet', onclick: v.onGuide }, 'I’ll walk, show me the way') : h('button', { class: 'btn quiet', onclick: v.onClose }, 'Maybe later')),
     );
     this.news.classList.remove('off');
   }

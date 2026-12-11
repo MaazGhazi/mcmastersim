@@ -474,6 +474,39 @@ export class Game {
     this.fade.style.opacity = '0';
   }
 
+  /** Stand next to a friend (or go into the building they're in). */
+  async goToFriend(r) {
+    const p = this.player, w = this.world, q = { x: r.to.x, z: r.to.z };
+    this.hud.setAnnouncement(null);
+    this.hud.toast(`You’re with ${r.name}. ${this.touch ? 'Tap the map' : 'Press M for the map'} if you lose each other.`, 5000);
+    if (r.inside) return this.enter(r.inside);
+    if (Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < 8) return;
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI) / 6, x = q.x + Math.sin(a) * 2.2, z = q.z + Math.cos(a) * 2.2;
+      if (!w.buildingAt(x, z, 0.6)) return this.teleport(x, z, Math.atan2(q.x - x, q.z - z));
+    }
+  }
+
+  /** "Play with a friend": a room of our own, and its link to send. Resolves to 'shared', 'copied' or 'manual'. */
+  async inviteFriend() {
+    const o = this.others;
+    if (!o.private) o.setRoom(true);
+    if (this.touch && navigator.share) {
+      try {
+        await navigator.share({ title: 'McMaster Simulator', text: 'Come walk around campus with me', url: o.link });
+        return 'shared';
+      } catch {
+        return 'manual'; // they closed it
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(o.link);
+      return 'copied';
+    } catch {
+      return 'manual';
+    }
+  }
+
   goTo(b) {
     const p = this.nearestWalkable(b, 3, 60);
     this.closePanels();
@@ -517,9 +550,10 @@ export class Game {
   /** What's new, once each time someone joins, with a way to get there. */
   showAnnouncement() {
     const a = ANNOUNCEMENT, d = this.interiors[a?.into]?.door;
-    if (!a || !d || this.announced) return;
+    if (!a || this.announced || this.others.private) return; // (with a friend: straight to it)
     this.announced = true;
     const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
+    if (!d) return this.hud.setAnnouncement({ ...a, onGo: () => (close(), this.toTitle()), onClose: close });
     this.hud.setAnnouncement({
       ...a,
       how: this.touch ? a.howTouch : a.how,

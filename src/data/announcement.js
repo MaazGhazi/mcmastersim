@@ -1,13 +1,13 @@
 /**
  * The "what's new" card everyone sees when they join. It stays up for this release: with the next push, write the next
- * one here, or set it to null for none. `into` is the building its buttons lead to (a key of Game.interiors).
+ * one here, or set it to null for none. With `into`, the building its buttons lead to (a key of Game.interiors), give
+ * `how` and `howTouch` (the way there); without it, the button goes to the title screen.
  */
-const WAY = 'How to get there: from University Hall, head southeast for about 250 m. It’s the building with the big curved glass corner. Go to the doors beside the glass and ';
+const ALSO = 'Also new: the lab in MDCL, Shelby’s on Main Street West, and walking on phones works again.';
 export const ANNOUNCEMENT = {
-  into: 'm',
   head: 'New',
-  title: 'MDCL is open, and so is the lab!',
-  text: 'Put on a lab coat, do a titration, get marked out of 12. Please don’t blow it up. Also new: Shelby’s, off campus on Main Street West.',
-  how: `${WAY}press E.`,
-  howTouch: `${WAY}tap Use.`,
+  title: 'Play with a friend',
+  text: 'There’s a button for it on the title screen. It gives you a link to your own campus: send it to a friend and they’ll start right next to you.',
+  how: ALSO,
+  go: 'Get my link',
 };
