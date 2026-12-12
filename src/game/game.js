@@ -572,47 +572,63 @@ export class Game {
     this.hud.setKeysVisible(!this.touch);
     this.touch?.show(true);
     this.canvas.focus();
-    this.showAnnouncement();
-    this.lockInPing();
+    this.joinCard();
   }
 
   /**
-   * Joining while people are studying in one of the libraries: tell them, and offer a way there (once, a few seconds in,
-   * when everyone in the room has been heard from, and not over the what's-new card).
+   * The card on joining: if people are studying in a library, who and where (once everyone in the room has been heard
+   * from); otherwise what's new. Offline, what's new straight away; in a room with a friend, nothing.
    */
-  lockInPing() {
-    if (this.pinged || !this.others.net || this.others.private) return;
-    this.pinged = true;
-    let tries = 0;
+  joinCard() {
+    if (this.others.private || this.announced) return;
+    if (!this.others.net) return this.showAnnouncement();
+    const t0 = performance.now();
+    let heard = 0;
     const check = () => {
-      if (this.state === 'title') return;
-      if (this.inside || this.state !== 'play' || !this.hud.news.classList.contains('off')) return ++tries < 40 && setTimeout(check, 3000);
-      const by = {};
-      for (const r of this.others.remote.values()) if (this.interiors[r.inside]?.lib) (by[r.inside] ||= []).push(r);
-      const code = Object.keys(by).sort((a, b) => by[b].length - by[a].length)[0];
-      if (!code) return;
-      const list = by[code], it = this.interiors[code], d = it.door, n = list.length;
-      const focusing = list.filter((r) => r.study?.kind === 'focus').length;
-      const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
-      this.hud.setAnnouncement({
-        head: 'Lock in',
-        title: n === 1 ? `${list[0].name} is studying in ${it.short} rn` : `${n} mans are studying in ${it.short} rn`,
-        text: `${n === 1 ? 'They’re' : 'Everyone’s'} locking in${focusing ? ` (${focusing === n ? (n === 1 ? 'focus timer on' : 'focus timers on') : `${focusing} with a focus timer on`})` : ''}. You should too.`,
-        how: 'Grab a seat next to them, press E, and start a focus timer. You can join theirs.',
-        go: 'Take me there',
-        onGo: () => {
-          close();
-          this.enter(code);
-        },
-        onGuide: () => {
-          close();
-          this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: `Walk to the doors of ${it.name}` };
-          this.hud.toast(`Follow the gold beam to ${it.name}`, 4000);
-        },
-        onClose: close,
-      });
+      if (this.state === 'title' || this.announced) return;
+      const now = performance.now();
+      if (this.others.online && !heard) heard = now;
+      // (presence comes in once a second: give it a few seconds after connecting, and don't wait forever)
+      if ((!heard || now - heard < 3500) && now - t0 < 12000) return setTimeout(check, 500);
+      if (this.lockInPing()) return;
+      this.showAnnouncement();
+      // (a slow relay: if people studying turn up while the what's-new card is still open, swap it for them)
+      let n = 15;
+      const late = () => this.state !== 'title' && !this.hud.news.classList.contains('off') && !this.lockInPing() && --n > 0 && setTimeout(late, 2000);
+      setTimeout(late, 2000);
     };
-    setTimeout(check, 7000);
+    setTimeout(check, 1500);
+  }
+
+  /** People are studying in one of the libraries: say who and where, with a way there. False if nobody is. */
+  lockInPing() {
+    const by = {};
+    for (const r of this.others.remote.values()) if (this.interiors[r.inside]?.lib) (by[r.inside] ||= []).push(r);
+    const code = Object.keys(by).sort((a, b) => by[b].length - by[a].length)[0];
+    if (!code || this.inside) return false;
+    this.announced = true;
+    const others = Object.keys(by).filter((c) => c !== code).map((c) => `${by[c].length} in ${this.interiors[c].short}`);
+    const list = by[code], it = this.interiors[code], d = it.door, n = list.length;
+    const focusing = list.filter((r) => r.study?.kind === 'focus').length;
+    const close = () => (this.hud.setAnnouncement(null), this.canvas.focus());
+    this.hud.setAnnouncement({
+      head: 'Lock in',
+      title: n === 1 ? `${list[0].name} is studying in ${it.short} rn` : `${n} mans are studying in ${it.short} rn`,
+      text: `${n === 1 ? 'They’re' : 'Everyone’s'} locking in${focusing ? ` (${focusing === n ? (n === 1 ? 'focus timer on' : 'focus timers on') : `${focusing} with a focus timer on`})` : ''}. You should too.`,
+      how: `${others.length ? `Also ${others.join(' and ')}. ` : ''}Grab a seat next to them, press E, and start a focus timer. You can join theirs.`,
+      go: 'Take me there',
+      onGo: () => {
+        close();
+        this.enter(code);
+      },
+      onGuide: () => {
+        close();
+        this.missions.guide = { x: d.x + d.nx * 1.5, z: d.z + d.nz * 1.5, text: `Walk to the doors of ${it.name}` };
+        this.hud.toast(`Follow the gold beam to ${it.name}`, 4000);
+      },
+      onClose: close,
+    });
+    return true;
   }
 
   /** What's new, once each time someone joins, with a way to get there. */
@@ -628,7 +644,8 @@ export class Game {
       how: this.touch ? a.howTouch : a.how,
       onGo: () => {
         close();
-        this.teleport(d.x + d.nx * 2.2, d.z + d.nz * 2.2, Math.atan2(-d.nx, -d.nz));
+        if (a.into) this.enter(a.into);
+        else this.teleport(d.x + d.nx * 2.2, d.z + d.nz * 2.2, Math.atan2(-d.nx, -d.nz));
       },
       onGuide: () => {
         close();
